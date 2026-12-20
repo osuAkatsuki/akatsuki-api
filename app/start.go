@@ -71,7 +71,6 @@ func Start(dbO *sqlx.DB) *fhr.Router {
 		r.Method("/api/v1/leaderboard/countries", v1.PlayerCountriesGET)
 		r.Method("/api/v1/homepage/activity", v1.HomepageActivityGET)
 		r.Method("/api/v1/beatmapset", v1.BeatmapsetGET)
-		r.POSTMethod("/api/v1/userpage/preview", v1.UserpagePreviewPOST)
 
 		// Accounts
 		r.Method("/api/v1/session", v1.SessionGET)
@@ -157,6 +156,7 @@ func Start(dbO *sqlx.DB) *fhr.Router {
 		r.UploadMethod("/api/v1/users/self/avatar", v1.UsersSelfAvatarPOST)
 		r.SessionPOSTMethod("/api/v1/users/self/background", v1.UsersSelfBackgroundPOST)
 		r.UploadMethod("/api/v1/users/self/background/image", v1.UsersSelfBackgroundImagePOST)
+		r.SessionPOSTMethod("/api/v1/userpage/preview", v1.UserpagePreviewPOST)
 		r.SessionPOSTMethod("/api/v1/clans/create", v1.ClanCreatePOST)
 		r.POSTMethod("/api/v1/users/self/userpage", v1.UserSelfUserpagePOST, common.PrivilegeWrite)
 		r.POSTMethod("/api/v1/clans/join", v1.ClanJoinPOST, common.PrivilegeWrite)

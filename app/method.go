@@ -20,10 +20,27 @@ func Method(f func(md common.MethodData) common.CodeMessager, privilegesNeeded .
 	}
 }
 
-// UploadMethod is a Method whose request body is an image instead of JSON.
-func UploadMethod(f func(md common.MethodData) common.CodeMessager, privilegesNeeded ...int) fasthttp.RequestHandler {
+// SessionMethod is a Method for players who are logged in on the website. Programs that they gave a token
+// can't use it, because it could take over the account.
+func SessionMethod(f func(md common.MethodData) common.CodeMessager) fasthttp.RequestHandler {
 	return func(c *fasthttp.RequestCtx) {
-		initialCaretaker(c, isImage, f, privilegesNeeded...)
+		initialCaretaker(c, isJSON, onlySessions(f))
+	}
+}
+
+// UploadMethod is a SessionMethod whose request body is an image instead of JSON.
+func UploadMethod(f func(md common.MethodData) common.CodeMessager) fasthttp.RequestHandler {
+	return func(c *fasthttp.RequestCtx) {
+		initialCaretaker(c, isImage, onlySessions(f))
+	}
+}
+
+func onlySessions(f func(md common.MethodData) common.CodeMessager) func(md common.MethodData) common.CodeMessager {
+	return func(md common.MethodData) common.CodeMessager {
+		if !md.User.IsSession {
+			return common.Refuse(fasthttp.StatusUnauthorized, "not_logged_in", "You need to be logged in on the website.")
+		}
+		return f(md)
 	}
 }
 

@@ -72,6 +72,21 @@ func HomepageGET(md common.MethodData) common.CodeMessager {
 	return r
 }
 
+type playerCountriesResponse struct {
+	common.ResponseBase
+	Countries []string `json:"countries"`
+}
+
+// PlayerCountriesGET returns the countries of our players, those with the most first.
+func PlayerCountriesGET(md common.MethodData) common.CodeMessager {
+	countries, err := md.R.ZRevRange("hanayo:country_list", 0, -1).Result()
+	if err != nil {
+		md.Err(err)
+		return Err500
+	}
+	return playerCountriesResponse{common.ResponseBase{Code: 200}, countries}
+}
+
 type homepageActivityResponse struct {
 	common.ResponseBase
 	FirstPlaces json.RawMessage `json:"first_places"`

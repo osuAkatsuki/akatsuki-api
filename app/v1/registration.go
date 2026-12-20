@@ -15,6 +15,7 @@ import (
 	"github.com/go-email-validator/go-email-validator/pkg/ev/disposable"
 	"github.com/go-email-validator/go-email-validator/pkg/ev/evmail"
 	"github.com/go-email-validator/go-email-validator/pkg/ev/role"
+	"github.com/go-sql-driver/mysql"
 	"github.com/jmoiron/sqlx"
 
 	"github.com/osuAkatsuki/akatsuki-api/common"
@@ -111,6 +112,10 @@ func RegistrationPOST(md common.MethodData) common.CodeMessager {
 	if refusal := checkPassword(request.Password); refusal != nil {
 		return refusal
 	}
+	// This comes before anything that tells if somebody has an account.
+	if !solvesCaptcha(md, request.Captcha) {
+		return common.Refuse(422, "wrong_captcha", "The captcha is invalid.")
+	}
 	if taken, err := exists(md.DB, "SELECT 1 FROM users WHERE username_safe = ?", common.SafeUsername(username)); err != nil {
 		md.Err(err)
 		return Err500
@@ -124,19 +129,16 @@ func RegistrationPOST(md common.MethodData) common.CodeMessager {
 		// Saying why would reveal who has an account.
 		return common.Refuse(409, "not_possible", "We could not register this account with those details.")
 	}
-	if !solvesCaptcha(md, request.Captcha) {
-		return common.Refuse(422, "wrong_captcha", "The captcha is invalid.")
-	}
 
 	userID, err := createUser(md.DB, username, email, request.Password)
+	if isDuplicate(err) { // Somebody else was faster.
+		return common.Refuse(409, "username_taken", "A user with that username already exists.")
+	}
 	if err != nil {
 		md.Err(err)
 		return Err500
 	}
-	if err := rememberIdentity(md, int(userID)); err != nil {
-		md.Err(err)
-		return Err500
-	}
+	rememberIdentity(md, int(userID))
 	if err := logAddress(md, int(userID)); err != nil {
 		md.Err(err)
 	}
@@ -202,6 +204,13 @@ func RegistrationVerificationGET(md common.MethodData) common.CodeMessager {
 		Verified:     common.UserPrivileges(privileges)&common.UserPrivilegePendingVerification == 0,
 		Allowed:      common.UserPrivileges(privileges)&common.UserPrivilegeNormal != 0,
 	}
+}
+
+// isDuplicate tells if something wasn't saved because its name, for example, is taken.
+func isDuplicate(err error) bool {
+	const duplicateEntry = 1062
+	var mysqlErr *mysql.MySQLError
+	return errors.As(err, &mysqlErr) && mysqlErr.Number == duplicateEntry
 }
 
 // exists tells if a query that selects 1 finds anything.
@@ -277,7 +286,7 @@ var emailValidator = ev.NewDepBuilder(ev.ValidatorMap{
 }).Build()
 
 func isValidEmail(email string) bool {
-	return !strings.ContainsAny(email, "\"<>") &&
+	return isASCII(email) && !strings.ContainsAny(email, "\"<>") &&
 		emailValidator.Validate(ev.NewInput(evmail.FromString(email))).IsValid()
 }
 

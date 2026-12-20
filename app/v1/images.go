@@ -19,7 +19,6 @@ import (
 )
 
 const (
-	// MaxImageBytes is also the biggest request that the API accepts.
 	MaxImageBytes  = 10 << 20
 	maxImageSide   = 4096
 	maxImagePixels = 12_000_000
@@ -34,6 +33,27 @@ var (
 
 var errDimensions = errors.New("the image has too many pixels")
 
+// maxJPEGScans is far above what programs write, which is about 10. Each scan goes over the whole image.
+const maxJPEGScans = 64
+
+// Images take much more memory than their files, so only a few are opened at a time.
+var imageSlots = make(chan struct{}, 2)
+
+// How long an upload waits for the ones before it.
+const imageQueueTime = 10 * time.Second
+
+// openImages returns a function to call afterwards, or nil if there are too many at the moment.
+func openImages() (done func()) {
+	select {
+	case imageSlots <- struct{}{}:
+		return func() { <-imageSlots }
+	case <-time.After(imageQueueTime):
+		return nil
+	}
+}
+
+var errBusy = common.Refuse(503, "busy", "There are many uploads at the moment. Please try again in a minute.")
+
 // imageFormat returns "png", "jpeg" or "gif". It checks the size before anything is decoded, because a
 // small file can become a huge image.
 func imageFormat(content []byte) (string, error) {
@@ -45,7 +65,60 @@ func imageFormat(content []byte) (string, error) {
 		config.Width*config.Height > maxImagePixels {
 		return "", errDimensions
 	}
+	switch format {
+	case "gif":
+		// Every frame is as big as the image once it's decoded.
+		if countGIFFrames(content)*config.Width*config.Height > maxAnimationPixels {
+			return "", errDimensions
+		}
+	case "jpeg":
+		if bytes.Count(content, []byte{0xff, 0xda}) > maxJPEGScans {
+			return "", errDimensions
+		}
+	}
 	return format, nil
+}
+
+// maxAnimationPixels is for all frames together, and takes as many bytes of memory.
+const maxAnimationPixels = 200_000_000
+
+// countGIFFrames goes over the blocks of a GIF without decoding them. It stops where the file is broken.
+func countGIFFrames(content []byte) int {
+	const header, colourTable = 13, 0x80
+	tableSize := func(flags byte) int {
+		if flags&colourTable == 0 {
+			return 0
+		}
+		return 3 << (flags&7 + 1)
+	}
+	if len(content) < header {
+		return 0
+	}
+	position := header + tableSize(content[10])
+	frames := 0
+	skipData := func() {
+		for position < len(content) && content[position] != 0 {
+			position += int(content[position]) + 1
+		}
+		position++
+	}
+	for position < len(content) {
+		switch content[position] {
+		case 0x21: // An extension, such as how long a frame is shown
+			position += 2
+			skipData()
+		case 0x2c: // A frame
+			if position+10 > len(content) {
+				return frames
+			}
+			frames++
+			position += 10 + tableSize(content[position+9]) + 1
+			skipData()
+		default:
+			return frames
+		}
+	}
+	return frames
 }
 
 func refuseImage(err error) common.CodeMessager {
@@ -76,6 +149,11 @@ func UsersSelfAvatarPOST(md common.MethodData) common.CodeMessager {
 	if _, err := imageFormat(content); err != nil {
 		return refuseImage(err)
 	}
+	done := openImages()
+	if done == nil {
+		return errBusy
+	}
+	defer done()
 	uploaded, _, err := image.Decode(bytes.NewReader(content))
 	if err != nil {
 		return refuseImage(err)
@@ -145,6 +223,11 @@ func UsersSelfBackgroundImagePOST(md common.MethodData) common.CodeMessager {
 	if err != nil {
 		return refuseImage(err)
 	}
+	done := openImages()
+	if done == nil {
+		return errBusy
+	}
+	defer done()
 	// Images are always written anew, so that nothing else can hide in them.
 	var background bytes.Buffer
 	if format == "gif" && md.User.UserPrivileges&common.UserPrivilegePremium != 0 {

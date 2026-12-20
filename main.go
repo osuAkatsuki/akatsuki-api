@@ -7,7 +7,6 @@ import (
 	"golang.org/x/exp/slog"
 
 	"github.com/osuAkatsuki/akatsuki-api/app"
-	v1 "github.com/osuAkatsuki/akatsuki-api/app/v1"
 	"github.com/osuAkatsuki/akatsuki-api/common"
 	"github.com/valyala/fasthttp"
 
@@ -48,7 +47,11 @@ func main() {
 
 	engine := app.Start(db)
 
-	server := fasthttp.Server{Handler: engine.Handler, MaxRequestBodySize: v1.MaxImageBytes}
+	server := fasthttp.Server{
+		Handler:        engine.Handler,
+		HeaderReceived: app.RequestLimits,
+		ErrorHandler:   app.HandleBadRequest,
+	}
 	err = server.ListenAndServe(fmt.Sprintf(":%d", settings.APP_PORT))
 	if err != nil {
 		slog.Error("Unable to start server", "error", err.Error())

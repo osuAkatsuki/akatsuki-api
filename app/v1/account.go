@@ -87,12 +87,16 @@ func UsersSelfCredentialsPOST(md common.MethodData) common.CodeMessager {
 		}
 	}
 
+	var newSession string
 	err := inTransaction(md, func(tx *sql.Tx) error {
 		if emailChanges {
 			if _, err := tx.Exec("UPDATE users SET email = ? WHERE id = ?", email, md.ID()); err != nil {
 				return err
 			}
 			if err := addNote(tx, md.ID(), fmt.Sprintf("Email changed (self): %s -> %s", user.Email, email)); err != nil {
+				return err
+			}
+			if err := revokeRecoveries(tx, md.ID()); err != nil {
 				return err
 			}
 		}
@@ -102,11 +106,19 @@ func UsersSelfCredentialsPOST(md common.MethodData) common.CodeMessager {
 		if err := changePassword(tx, md.ID(), request.NewPassword); err != nil {
 			return err
 		}
-		return startSession(md, tx, md.ID())
+		var err error
+		newSession, err = createSession(md, tx, md.ID())
+		return err
 	})
+	if isDuplicate(err) {
+		return common.Refuse(409, "email_taken", "This email is already in use.")
+	}
 	if err != nil {
 		md.Err(err)
 		return Err500
+	}
+	if newSession != "" {
+		setCookie(md, sessionCookie, newSession, sessionLifetime)
 	}
 	if emailChanges {
 		// The owner should know, in case somebody else is using their account.
@@ -159,6 +171,9 @@ func UsersSelfUsernamePOST(md common.MethodData) common.CodeMessager {
 		}
 		return addNote(tx, md.ID(), fmt.Sprintf("Username change (self: %s): %s -> %s", reason, before, username))
 	})
+	if isDuplicate(err) {
+		return common.Refuse(409, "username_taken", "Username taken.")
+	}
 	if err != nil {
 		md.Err(err)
 		return Err500

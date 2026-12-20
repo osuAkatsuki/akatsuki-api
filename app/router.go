@@ -23,8 +23,14 @@ func (r router) Method(path string, f func(md common.MethodData) common.CodeMess
 func (r router) POSTMethod(path string, f func(md common.MethodData) common.CodeMessager, privilegesNeeded ...int) {
 	r.r.POST(path, wrap(Method(f, privilegesNeeded...)))
 }
-func (r router) UploadMethod(path string, f func(md common.MethodData) common.CodeMessager, privilegesNeeded ...int) {
-	r.r.POST(path, wrap(UploadMethod(f, privilegesNeeded...)))
+func (r router) SessionMethod(path string, f func(md common.MethodData) common.CodeMessager) {
+	r.r.GET(path, wrap(SessionMethod(f)))
+}
+func (r router) SessionPOSTMethod(path string, f func(md common.MethodData) common.CodeMessager) {
+	r.r.POST(path, wrap(SessionMethod(f)))
+}
+func (r router) UploadMethod(path string, f func(md common.MethodData) common.CodeMessager) {
+	r.r.POST(path, wrap(UploadMethod(f)))
 }
 func (r router) Peppy(path string, a func(c *fasthttp.RequestCtx, db *sqlx.DB)) {
 	r.r.GET(path, wrap(PeppyMethod(a)))

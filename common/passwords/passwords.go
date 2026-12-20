@@ -20,6 +20,9 @@ func Hash(password string) (string, error) {
 	return string(hash), err
 }
 
+// OfNobody is the hash of a password that nobody knows.
+const OfNobody = "$2a$10$w26RK2Y5JB4.DATHo8SW/uolFQy.9KWvvg9tVB9WmGBYgpPxyySRC"
+
 func Matches(hash string, password string) bool {
 	return bcrypt.CompareHashAndPassword([]byte(hash), []byte(MD5(password))) == nil
 }

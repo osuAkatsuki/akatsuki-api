@@ -5,6 +5,7 @@ import (
 	"net/http"
 	"strings"
 	"time"
+	"unicode"
 
 	"github.com/valyala/fasthttp"
 	"golang.org/x/exp/slog"
@@ -45,7 +46,7 @@ type sessionResponse struct {
 // SessionGET tells who is logged in. It also counts as activity on the website.
 func SessionGET(md common.MethodData) common.CodeMessager {
 	r := sessionResponse{ResponseBase: common.ResponseBase{Code: 200}}
-	if md.ID() == 0 {
+	if !md.User.IsSession {
 		return r
 	}
 	user := sessionUser{ID: md.ID()}
@@ -92,21 +93,26 @@ func SessionPOST(md common.MethodData) common.CodeMessager {
 	if strings.Contains(request.Username, "@") {
 		column, entered = "email", strings.ToLower(strings.TrimSpace(request.Username))
 	}
-	var user struct {
+	// Whoever has no account gets this hash, so that checking the password takes as long as with one.
+	user := struct {
 		ID         int
 		Password   string
 		Country    string
 		Privileges uint64
+	}{Password: passwords.OfNobody}
+	err := sql.ErrNoRows
+	if isASCII(entered) { // The columns can't be compared with anything else.
+		err = md.DB.QueryRow("SELECT id, password_md5, country, privileges FROM users WHERE "+column+" = ?", entered).
+			Scan(&user.ID, &user.Password, &user.Country, &user.Privileges)
 	}
-	err := md.DB.QueryRow("SELECT id, password_md5, country, privileges FROM users WHERE "+column+" = ?", entered).
-		Scan(&user.ID, &user.Password, &user.Country, &user.Privileges)
 	if err != nil && err != sql.ErrNoRows {
 		md.Err(err)
 		return Err500
 	}
-	accountExists := err == nil
 
-	captchaSolved := request.Captcha != "" && solvesCaptcha(md, request.Captcha)
+	// Without a key nobody can solve one, so the limit stays.
+	captchaSolved := request.Captcha != "" && common.GetSettings().RECAPTCHA_SECRET_KEY != "" &&
+		solvesCaptcha(md, request.Captcha)
 	attempt, err := limits.BeginLogin(md.R, md.DB, md.ClientIP(), user.ID, entered, passwords.MD5(request.Password), captchaSolved)
 	switch err {
 	case nil:
@@ -122,38 +128,33 @@ func SessionPOST(md common.MethodData) common.CodeMessager {
 	}
 
 	// The answer is the same in both cases, so that it doesn't reveal which accounts exist.
-	if !accountExists || !passwords.Matches(user.Password, request.Password) {
+	if !passwords.Matches(user.Password, request.Password) || user.ID == 0 {
+		slog.Warn("Somebody tried to log in with a wrong password", "user_id", user.ID, "address", md.ClientIP())
 		return common.Refuse(401, "wrong_credentials", "Incorrect username or password.")
 	}
 	if err := attempt.Succeeded(); err != nil {
 		md.Err(err)
 	}
-	if passwords.NeedsRehash(user.Password) {
-		if err := savePassword(md.DB, user.ID, request.Password); err != nil {
-			md.Err(err)
-		}
-	}
 
 	privileges := common.UserPrivileges(user.Privileges)
 	if privileges&common.UserPrivilegePendingVerification != 0 {
-		if err := rememberIdentity(md, user.ID); err != nil {
-			md.Err(err)
-			return Err500
-		}
+		rememberIdentity(md, user.ID)
 		return common.Refuse(403, "not_verified", "You will need to verify your account first.")
 	}
 	if privileges&common.UserPrivilegeNormal == 0 {
 		return common.Refuse(403, "banned_or_locked", "You are not allowed to login. This means your account is either banned or locked.")
 	}
 
-	if err := rememberIdentity(md, user.ID); err != nil {
+	token, err := logInWith(md, user.ID, user.Password, request.Password)
+	if err != nil {
 		md.Err(err)
 		return Err500
 	}
-	if err := startSession(md, md.DB, user.ID); err != nil {
-		md.Err(err)
-		return Err500
+	if token == "" {
+		return common.Refuse(401, "wrong_credentials", "Incorrect username or password.")
 	}
+	setCookie(md, sessionCookie, token, sessionLifetime)
+	rememberIdentity(md, user.ID)
 	if user.Country == unknownCountry {
 		if err := saveCountry(md, user.ID); err != nil {
 			md.Err(err)
@@ -165,10 +166,32 @@ func SessionPOST(md common.MethodData) common.CodeMessager {
 	return common.SimpleResponse(200, "Logged in.")
 }
 
+// logInWith returns a new session's token, or nothing if the password isn't the one anymore that was checked.
+// Otherwise somebody who knows the old password could log in while its owner changes it.
+func logInWith(md common.MethodData, userID int, checkedHash string, password string) (token string, err error) {
+	err = inTransaction(md, func(tx *sql.Tx) error {
+		var hash string
+		if err := tx.QueryRow("SELECT password_md5 FROM users WHERE id = ? FOR UPDATE", userID).Scan(&hash); err != nil {
+			return err
+		}
+		if hash != checkedHash {
+			return nil
+		}
+		if passwords.NeedsRehash(hash) {
+			if err := savePassword(tx, userID, password); err != nil {
+				return err
+			}
+		}
+		token, err = createSession(md, tx, userID)
+		return err
+	})
+	return token, err
+}
+
 // SessionDeletePOST logs somebody out.
 func SessionDeletePOST(md common.MethodData) common.CodeMessager {
-	if md.ID() != 0 {
-		if _, err := md.DB.Exec("DELETE FROM tokens WHERE id = ? AND private = 1", md.User.ID); err != nil {
+	if md.User.IsSession {
+		if _, err := md.DB.Exec("DELETE FROM tokens WHERE id = ?", md.User.ID); err != nil {
 			md.Err(err)
 			return Err500
 		}
@@ -182,31 +205,39 @@ type executor interface {
 	Exec(query string, args ...interface{}) (sql.Result, error)
 }
 
-func startSession(md common.MethodData, db executor, userID int) error {
+// createSession returns the token for the cookie. Only set it once the transaction is done.
+func createSession(md common.MethodData, tx executor, userID int) (string, error) {
 	token := common.RandomString(32)
-	_, err := db.Exec(`
+	_, err := tx.Exec(`
 		INSERT INTO tokens (user, privileges, description, token, private, last_updated)
 		VALUES (?, '0', ?, ?, '1', UNIX_TIMESTAMP())`,
 		userID, md.ClientIP(), passwords.MD5(token))
-	if err != nil {
-		return err
-	}
-	setCookie(md, sessionCookie, token, sessionLifetime)
-	return nil
+	return token, err
 }
 
-func rememberIdentity(md common.MethodData, userID int) error {
+// rememberIdentity only logs failures, because everything else works without it.
+func rememberIdentity(md common.MethodData, userID int) {
+	// Every account has one token, also if two browsers log in at the same time.
+	_, err := md.DB.Exec("INSERT INTO identity_tokens (userid, token) VALUES (?, ?) ON DUPLICATE KEY UPDATE token = token",
+		userID, common.RandomString(64))
 	var token string
-	err := md.DB.QueryRow("SELECT token FROM identity_tokens WHERE userid = ? LIMIT 1", userID).Scan(&token)
-	if err == sql.ErrNoRows {
-		token = common.RandomString(64)
-		_, err = md.DB.Exec("INSERT INTO identity_tokens (userid, token) VALUES (?, ?)", userID, token)
+	if err == nil {
+		err = md.DB.Get(&token, "SELECT token FROM identity_tokens WHERE userid = ?", userID)
 	}
 	if err != nil {
-		return err
+		md.Err(err)
+		return
 	}
 	setCookie(md, identityCookie, token, identityLifetime)
-	return nil
+}
+
+func isASCII(s string) bool {
+	for _, character := range s {
+		if character > unicode.MaxASCII {
+			return false
+		}
+	}
+	return true
 }
 
 // setCookie deletes the cookie if its lifetime is 0.

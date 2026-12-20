@@ -112,6 +112,9 @@ func ClanCreatePOST(md common.MethodData) common.CodeMessager {
 		_, err = tx.Exec("UPDATE users SET clan_id = ? WHERE id = ?", clanID, md.ID())
 		return err
 	})
+	if isDuplicate(err) {
+		return common.Refuse(409, "name_taken", "A clan with that name already exists.")
+	}
 	if err != nil {
 		md.Err(err)
 		return Err500

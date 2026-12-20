@@ -59,8 +59,11 @@ func PasswordRecoveryPOST(md common.MethodData) common.CodeMessager {
 		Email      string
 		Privileges uint64
 	}
-	err := md.DB.Get(&user, "SELECT id, username, email, privileges FROM users WHERE "+column+" = ?",
-		common.SafeUsername(strings.TrimSpace(request.Username)))
+	entered := common.SafeUsername(strings.TrimSpace(request.Username))
+	if !isASCII(entered) { // The columns can't be compared with anything else.
+		return recoveryRequested
+	}
+	err := md.DB.Get(&user, "SELECT id, username, email, privileges FROM users WHERE "+column+" = ?", entered)
 	if err == sql.ErrNoRows {
 		return recoveryRequested
 	}
@@ -96,26 +99,26 @@ func PasswordRecoveryPOST(md common.MethodData) common.CodeMessager {
 
 	key := common.RandomString(50)
 	err = inTransaction(md, func(tx *sql.Tx) error {
-		now := time.Now().UTC()
-		if _, err := tx.Exec(`
-			UPDATE password_recovery SET status = 'revoked'
-			WHERE user_id = ? AND status = 'unused' AND created_at >= ?`,
-			user.ID, now.Add(-passwordResetLifetime)); err != nil {
+		// Requests for the same account wait for each other.
+		if err := tx.QueryRow("SELECT 1 FROM users WHERE id = ? FOR UPDATE", user.ID).Scan(new(int)); err != nil {
 			return err
 		}
-		if _, err := tx.Exec(`
+		if err := revokeRecoveries(tx, user.ID); err != nil {
+			return err
+		}
+		_, err := tx.Exec(`
 			INSERT INTO password_recovery (user_id, token, created_at, status)
-			VALUES (?, ?, ?, 'unused')`, user.ID, key, now); err != nil {
-			return err
-		}
-		return email.Send(user.Email, user.Username, common.GetSettings().WEBSITE_URL+"/pwreset/continue?k="+key, language(md))
+			VALUES (?, ?, ?, 'unused')`, user.ID, key, time.Now().UTC())
+		return err
 	})
 	if err != nil {
 		md.Err(err)
 		return Err500
 	}
+	// Waiting for it would reveal that there is an account.
+	email.SendInBackground(user.Email, user.Username, common.GetSettings().WEBSITE_URL+"/pwreset/continue?k="+key, language(md))
 	if manual {
-		logProtectedRecovery(md, "request", user.ID)
+		logProtectedRecovery(md, "request", 0, user.ID)
 	}
 	return recoveryRequested
 }
@@ -158,7 +161,7 @@ func PasswordRecoveryGET(md common.MethodData) common.CodeMessager {
 		return errRecoveryKeyUnknown
 	}
 	if requiresManualPasswordRecovery(found.UserID, common.UserPrivileges(found.Privileges)) {
-		logProtectedRecovery(md, "view", found.UserID)
+		logProtectedRecovery(md, "view", found.ID, found.UserID)
 	}
 	return recoveryResponse{common.ResponseBase{Code: 200}, found.Username}
 }
@@ -221,25 +224,36 @@ func PasswordRecoveryFinishPOST(md common.MethodData) common.CodeMessager {
 		return errRecoveryKeyUnknown
 	}
 	if manual {
-		logProtectedRecovery(md, "redeem, and the password wasn't changed", found.UserID)
+		logProtectedRecovery(md, "redeem, and the password wasn't changed", found.ID, found.UserID)
 	}
 	return common.SimpleResponse(200, "The password was changed.")
 }
 
-func logProtectedRecovery(md common.MethodData, stage string, userID int) {
-	slog.Warn("Password recovery for a protected account", "stage", stage, "user_id", userID,
+func logProtectedRecovery(md common.MethodData, stage string, recoveryID int64, userID int) {
+	slog.Warn("Password recovery for a protected account", "stage", stage, "reset_id", recoveryID, "user_id", userID,
 		"client_ip", md.ClientIP(), "user_agent", string(md.Ctx.UserAgent()))
 }
 
-// changePassword also logs everybody out who is logged in to the account.
+// changePassword also takes the account away from everybody who got into it in any other way.
 func changePassword(tx executor, userID int, password string) error {
 	if err := savePassword(tx, userID, password); err != nil {
 		return err
 	}
-	if _, err := tx.Exec("DELETE FROM tokens WHERE user = ?", userID); err != nil {
-		return err
+	for _, query := range []string{
+		"DELETE FROM tokens WHERE user = ?",
+		"DELETE FROM remember WHERE userid = ?",
+		"DELETE FROM irc_tokens WHERE userid = ?",
+	} {
+		if _, err := tx.Exec(query, userID); err != nil {
+			return err
+		}
 	}
-	_, err := tx.Exec("DELETE FROM remember WHERE userid = ?", userID)
+	return revokeRecoveries(tx, userID)
+}
+
+// revokeRecoveries makes the links in all emails that were sent before useless.
+func revokeRecoveries(tx executor, userID int) error {
+	_, err := tx.Exec("UPDATE password_recovery SET status = 'revoked' WHERE user_id = ? AND status = 'unused'", userID)
 	return err
 }
 

@@ -76,6 +76,12 @@ type loginRequest struct {
 	Captcha  string `json:"captcha"`
 }
 
+// notVerifiedRefusal has what the website needs to notice when the account gets verified.
+type notVerifiedRefusal struct {
+	common.Refusal
+	UserID int `json:"user_id"`
+}
+
 // SessionPOST logs somebody in.
 func SessionPOST(md common.MethodData) common.CodeMessager {
 	if md.ID() != 0 {
@@ -144,7 +150,13 @@ func SessionPOST(md common.MethodData) common.CodeMessager {
 	privileges := common.UserPrivileges(user.Privileges)
 	if privileges&common.UserPrivilegePendingVerification != 0 {
 		rememberIdentity(md, user.ID)
-		return common.Refuse(403, "not_verified", "You will need to verify your account first.")
+		return notVerifiedRefusal{
+			common.Refusal{
+				ResponseBase: common.ResponseBase{Code: 403, Message: "You will need to verify your account first."},
+				Reason:       "not_verified",
+			},
+			user.ID,
+		}
 	}
 	if privileges&common.UserPrivilegeNormal == 0 {
 		return common.Refuse(403, "banned_or_locked", "You are not allowed to login. This means your account is either banned or locked.")

@@ -23,6 +23,9 @@ type Clan struct {
 
 var errClanNotFound = common.Refuse(404, "clan_not_found", "clan not found")
 
+// errClanChanged is for what was true when the player opened the page of their clan, but isn't anymore.
+var errClanChanged = common.Refuse(409, "clan_changed", "The clan has changed since you opened its page, so nothing was done.")
+
 const (
 	ClanClosed = iota
 	ClanOpen
@@ -330,9 +333,19 @@ func lockClanOf(tx *sql.Tx, userID int) (clanID int, err error) {
 }
 
 // ClanLeavePOST takes the player out of their clan. If it's theirs, all others leave it too, and it's deleted.
+//
+// The clan can have another owner since the player opened its page. So they say which clan they mean, and whether they want
+// to disband it, and nothing happens if that isn't possible anymore. hanayo says neither.
 func ClanLeavePOST(md common.MethodData) common.CodeMessager {
 	if md.ID() == 0 {
 		return common.SimpleResponse(401, "not authorised")
+	}
+	var request struct {
+		ClanID  *int  `json:"clan_id"`
+		Disband *bool `json:"disband"`
+	}
+	if len(md.Ctx.PostBody()) > 0 && md.Unmarshal(&request) != nil {
+		return ErrBadJSON
 	}
 
 	message := "success"
@@ -346,12 +359,20 @@ func ClanLeavePOST(md common.MethodData) common.CodeMessager {
 			refusal = common.SimpleResponse(403, "You haven't joined any clan...")
 			return nil
 		}
+		if request.ClanID != nil && *request.ClanID != clanID {
+			refusal = errClanChanged
+			return nil
+		}
 
 		var owner int
 		err = tx.QueryRow("SELECT owner FROM clans WHERE id = ? FOR UPDATE", clanID).Scan(&owner)
 		// Players can still be in a clan that doesn't exist anymore.
 		if err != nil && err != sql.ErrNoRows {
 			return err
+		}
+		if request.Disband != nil && *request.Disband != (owner == md.ID()) {
+			refusal = errClanChanged
+			return nil
 		}
 		if owner != md.ID() {
 			_, err = tx.Exec("UPDATE users SET clan_id = 0 WHERE id = ?", md.ID())

@@ -595,12 +595,10 @@ func ClanMembersGET(md common.MethodData) common.CodeMessager {
 	}
 	type clanMembersData struct {
 		Clan
-		Background string     `json:"background"`
-		Members    []userData `json:"members"`
+		Members []userData `json:"members"`
 	}
 	cmd := clanMembersData{}
-	err := md.DB.QueryRow("SELECT "+clanFields+", background FROM clans WHERE "+column+" = ?", value).
-		Scan(append(cmd.Clan.fields(), &cmd.Background)...)
+	err := md.DB.QueryRow("SELECT "+clanFields+" FROM clans WHERE "+column+" = ?", value).Scan(cmd.Clan.fields()...)
 	if err == sql.ErrNoRows {
 		return errClanNotFound
 	}

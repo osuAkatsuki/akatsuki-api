@@ -29,6 +29,10 @@ var oldDomain = []struct {
 // WithoutOldDomain makes links to akatsuki.pw, in what a player wrote, lead to akatsuki.gg. Migration 0043 of
 // mysql-database did the same to what was saved before.
 func WithoutOldDomain(text string) string {
+	// Almost no text has it, and this is much faster than the patterns.
+	if !strings.Contains(strings.ToLower(text), "akatsuki.pw") {
+		return text
+	}
 	for _, rule := range oldDomain {
 		text = rule.pattern.ReplaceAllString(text, rule.replacement)
 	}

@@ -20,6 +20,8 @@ type websiteResponse struct {
 	HomepageAlert    string `json:"homepage_alert"`
 	ClanCreationOpen bool   `json:"clan_creation_open"`
 	PatcherAvailable bool   `json:"patcher_available"`
+	// CaptchaSiteKey is for showing captchas. It's empty if there are none, as in development.
+	CaptchaSiteKey string `json:"captcha_site_key"`
 }
 
 // WebsiteGET returns what staff can change about the website.
@@ -38,6 +40,7 @@ func WebsiteGET(md common.MethodData) common.CodeMessager {
 		HomepageAlert:      settings["website_home_alert"].Text,
 		ClanCreationOpen:   settings["ccreation_enabled"].Int != 0,
 		PatcherAvailable:   settings["patcher_download"].Int != 0,
+		CaptchaSiteKey:     common.GetSettings().RECAPTCHA_SITE_KEY,
 	}
 }
 

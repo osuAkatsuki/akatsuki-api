@@ -72,7 +72,7 @@ func imageFormat(content []byte) (string, error) {
 		if err != nil {
 			return "", err
 		}
-		if frames*config.Width*config.Height > maxAnimationPixels {
+		if frames > maxAnimationFrames || frames*config.Width*config.Height > maxAnimationPixels {
 			return "", errDimensions
 		}
 	case "jpeg":
@@ -83,8 +83,12 @@ func imageFormat(content []byte) (string, error) {
 	return format, nil
 }
 
-// maxAnimationPixels is for all frames together, and takes as many bytes of memory.
-const maxAnimationPixels = 200_000_000
+const (
+	// maxAnimationPixels is for all frames together, and takes as many bytes of memory.
+	maxAnimationPixels = 200_000_000
+	// maxAnimationFrames is for tiny frames, whose colour tables take more memory than their pixels.
+	maxAnimationFrames = 2000
+)
 
 var errBrokenGIF = errors.New("the GIF is broken")
 

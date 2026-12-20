@@ -40,6 +40,10 @@ func TestSmallFilesThatNeedMuchMemoryAreRefused(t *testing.T) {
 		t.Errorf("got %v for a huge animation, want %v", err, errDimensions)
 	}
 
+	if _, err := imageFormat(animation(t, maxAnimationFrames+1, 1)); err != errDimensions {
+		t.Errorf("got %v for too many tiny frames, want %v", err, errDimensions)
+	}
+
 	var photo bytes.Buffer
 	if err := jpeg.Encode(&photo, image.NewGray(image.Rect(0, 0, 20, 20)), nil); err != nil {
 		t.Fatal(err)

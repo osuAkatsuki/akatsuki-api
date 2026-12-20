@@ -27,6 +27,7 @@ func TestWithoutOldDomain(t *testing.T) {
 		{"https://akatsuki.pw/rx/u/21933?mode=0", "https://akatsuki.gg/u/21933?rx=1&mode=0"},
 		{"https://www.akatsuki.pw/rx/u/Sour", "https://akatsuki.gg/u/Sour?rx=1"},
 		{"https://relax.akatsuki.pw/rx/u/9", "https://akatsuki.gg/u/9?rx=1"},
+		{"https://akatſuki.pw/u/1", "https://akatsuki.gg/u/1"},
 		{"https://relax.akatsuki.pw/clans/invite/x", "https://akatsuki.gg/clans/invite/x"},
 		{"[img]https://a.relax.akatsuki.pw/1588[/img] https://a.akatsuki.pw/2", "[img]https://a.akatsuki.gg/1588[/img] https://a.akatsuki.gg/2"},
 		{"Akatsuki.PW and osu.akatsuki.pw", "akatsuki.gg and osu.akatsuki.gg"},

@@ -28,9 +28,13 @@ var oldDomain = []struct {
 
 // WithoutOldDomain makes links to akatsuki.pw, in what a player wrote, lead to akatsuki.gg. Migration 0043 of
 // mysql-database did the same to what was saved before.
+// mentionsOldDomain finds the old domain as the patterns do: also when written as "akatſuki.pw", which browsers open
+// as akatsuki.pw.
+var mentionsOldDomain = regexp.MustCompile(`(?i)akatsuki\.pw`)
+
 func WithoutOldDomain(text string) string {
-	// Almost no text has it, and this is much faster than the patterns.
-	if !strings.Contains(strings.ToLower(text), "akatsuki.pw") {
+	// Almost no text has it, and one pattern is much faster than all of them.
+	if !mentionsOldDomain.MatchString(text) {
 		return text
 	}
 	for _, rule := range oldDomain {

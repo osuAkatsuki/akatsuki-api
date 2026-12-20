@@ -91,6 +91,7 @@ func ClanLeaderboardGET(md common.MethodData) common.CodeMessager {
 	type clanLbData struct {
 		ID         int      `json:"id"`
 		Name       string   `json:"name"`
+		Tag        string   `json:"tag"`
 		ChosenMode modeData `json:"chosen_mode"`
 	}
 	type clanLeaderboard struct {
@@ -105,7 +106,7 @@ func ClanLeaderboardGET(md common.MethodData) common.CodeMessager {
 	cl := clanLeaderboard{Page: page}
 	q := `SELECT SUM(pp) / (COUNT(clan_id) + 1) AS pp, SUM(ranked_score),
 	    SUM(total_score), SUM(playcount),
-		AVG(avg_accuracy), clans.name, clans.id
+		AVG(avg_accuracy), clans.name, clans.id, clans.tag
 		FROM user_stats
 		INNER JOIN users ON users.id = user_stats.user_id
 		INNER JOIN clans ON clans.id = users.clan_id
@@ -125,7 +126,7 @@ func ClanLeaderboardGET(md common.MethodData) common.CodeMessager {
 	for i := 1; rows.Next(); i++ {
 		clan := clanLbData{}
 		var pp float64
-		err = rows.Scan(&pp, &clan.ChosenMode.RankedScore, &clan.ChosenMode.TotalScore, &clan.ChosenMode.PlayCount, &clan.ChosenMode.Accuracy, &clan.Name, &clan.ID)
+		err = rows.Scan(&pp, &clan.ChosenMode.RankedScore, &clan.ChosenMode.TotalScore, &clan.ChosenMode.PlayCount, &clan.ChosenMode.Accuracy, &clan.Name, &clan.ID, &clan.Tag)
 		if err != nil {
 			md.Err(err)
 			return Err500

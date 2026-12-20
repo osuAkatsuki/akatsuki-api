@@ -54,9 +54,10 @@ func newConnection(id *string, username *string) *connection {
 // How long somebody has to log in on the other website.
 const oauthStateLifetime = 10 * time.Minute
 
-// linkTo sends the player to another website, which sends them back to the callback.
-func linkTo(md common.MethodData, provider string, idColumn string, authorizeURL string, parameters url.Values) common.CodeMessager {
-	linked, err := exists(md.DB, "SELECT 1 FROM users WHERE id = ? AND "+idColumn+" IS NOT NULL", md.ID())
+// linkTo sends the player to another website, which sends them back to the callback. The query finds players who are
+// linked already.
+func linkTo(md common.MethodData, provider string, linkedQuery string, authorizeURL string, parameters url.Values) common.CodeMessager {
+	linked, err := exists(md.DB, linkedQuery, md.ID())
 	if err != nil {
 		md.Err(err)
 		return Err500
@@ -78,21 +79,21 @@ func linkTo(md common.MethodData, provider string, idColumn string, authorizeURL
 
 func DiscordLinkGET(md common.MethodData) common.CodeMessager {
 	settings := common.GetSettings()
-	return linkTo(md, "discord", "discord_account_id", "https://discord.com/oauth2/authorize", url.Values{
+	return linkTo(md, "discord", "SELECT 1 FROM users WHERE id = ? AND discord_account_id IS NOT NULL", "https://discord.com/oauth2/authorize", url.Values{
 		"client_id": {settings.DISCORD_CLIENT_ID}, "redirect_uri": {settings.DISCORD_REDIRECT_URI}, "scope": {"identify"},
 	})
 }
 
 func TwitchLinkGET(md common.MethodData) common.CodeMessager {
 	settings := common.GetSettings()
-	return linkTo(md, "twitch", "twitch_account_id", "https://id.twitch.tv/oauth2/authorize", url.Values{
+	return linkTo(md, "twitch", "SELECT 1 FROM users WHERE id = ? AND twitch_account_id IS NOT NULL", "https://id.twitch.tv/oauth2/authorize", url.Values{
 		"client_id": {settings.TWITCH_CLIENT_ID}, "redirect_uri": {settings.TWITCH_REDIRECT_URI},
 	})
 }
 
 func OfficialOsuLinkGET(md common.MethodData) common.CodeMessager {
 	settings := common.GetSettings()
-	return linkTo(md, "osu", "official_osu_user_id", "https://osu.ppy.sh/oauth/authorize", url.Values{
+	return linkTo(md, "osu", "SELECT 1 FROM users WHERE id = ? AND official_osu_user_id IS NOT NULL", "https://osu.ppy.sh/oauth/authorize", url.Values{
 		"client_id": {settings.OSU_OAUTH_CLIENT_ID}, "redirect_uri": {settings.OSU_OAUTH_REDIRECT_URI}, "scope": {"public identify"},
 	})
 }

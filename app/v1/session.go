@@ -89,9 +89,10 @@ func SessionPOST(md common.MethodData) common.CodeMessager {
 		return common.Refuse(422, "incomplete", "Username or password not set.")
 	}
 
-	column, entered := "username_safe", common.SafeUsername(strings.TrimSpace(request.Username))
-	if strings.Contains(request.Username, "@") {
-		column, entered = "email", strings.ToLower(strings.TrimSpace(request.Username))
+	isEmail := strings.Contains(request.Username, "@")
+	entered := common.SafeUsername(strings.TrimSpace(request.Username))
+	if isEmail {
+		entered = strings.ToLower(strings.TrimSpace(request.Username))
 	}
 	// Whoever has no account gets this hash, so that checking the password takes as long as with one.
 	user := struct {
@@ -101,8 +102,12 @@ func SessionPOST(md common.MethodData) common.CodeMessager {
 		Privileges uint64
 	}{Password: passwords.OfNobody}
 	err := sql.ErrNoRows
-	if isASCII(entered) { // The columns can't be compared with anything else.
-		err = md.DB.QueryRow("SELECT id, password_md5, country, privileges FROM users WHERE "+column+" = ?", entered).
+	// The columns can't be compared with anything else than ASCII.
+	if isASCII(entered) && isEmail {
+		err = md.DB.QueryRow("SELECT id, password_md5, country, privileges FROM users WHERE email = ?", entered).
+			Scan(&user.ID, &user.Password, &user.Country, &user.Privileges)
+	} else if isASCII(entered) {
+		err = md.DB.QueryRow("SELECT id, password_md5, country, privileges FROM users WHERE username_safe = ?", entered).
 			Scan(&user.ID, &user.Password, &user.Country, &user.Privileges)
 	}
 	if err != nil && err != sql.ErrNoRows {

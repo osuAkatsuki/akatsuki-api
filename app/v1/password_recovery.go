@@ -49,10 +49,6 @@ func PasswordRecoveryPOST(md common.MethodData) common.CodeMessager {
 		return common.Refuse(422, "wrong_captcha", "The captcha is invalid.")
 	}
 
-	column := "username_safe"
-	if strings.Contains(request.Username, "@") {
-		column = "email"
-	}
 	var user struct {
 		ID         int
 		Username   string
@@ -63,7 +59,12 @@ func PasswordRecoveryPOST(md common.MethodData) common.CodeMessager {
 	if !isASCII(entered) { // The columns can't be compared with anything else.
 		return recoveryRequested
 	}
-	err := md.DB.Get(&user, "SELECT id, username, email, privileges FROM users WHERE "+column+" = ?", entered)
+	var err error
+	if strings.Contains(request.Username, "@") {
+		err = md.DB.Get(&user, "SELECT id, username, email, privileges FROM users WHERE email = ?", entered)
+	} else {
+		err = md.DB.Get(&user, "SELECT id, username, email, privileges FROM users WHERE username_safe = ?", entered)
+	}
 	if err == sql.ErrNoRows {
 		return recoveryRequested
 	}

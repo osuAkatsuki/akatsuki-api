@@ -93,9 +93,15 @@ var client = http.Client{Timeout: 15 * time.Second}
 // A variable, so that tests can receive the emails.
 var apiURL = "https://api.mailgun.net/v3/"
 
+// ErrOldDomain is returned for an address at akatsuki.pw, which isn't ours anymore.
+var ErrOldDomain = errors.New("the address is at akatsuki.pw")
+
 // Send writes to a player in English, and after that in the given language: whoever made the request may
 // not be the owner of the account, and the owner has to understand it.
 func (p Permit) Send(address string, username string, link string, language string) error {
+	if common.IsAtOldDomain(address) {
+		return ErrOldDomain
+	}
 	subject, body := compose(p.kind, username, link, language)
 	settings := common.GetSettings()
 	form := url.Values{

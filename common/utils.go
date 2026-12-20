@@ -30,3 +30,11 @@ func WithoutOldDomain(text string) string {
 	}
 	return text
 }
+
+var atOldDomain = regexp.MustCompile(`(?i)[@.]akatsuki\.pw$`)
+
+// IsAtOldDomain is true for email addresses at akatsuki.pw, or one of its subdomains. It isn't ours anymore, so whatever
+// is sent there doesn't reach the player.
+func IsAtOldDomain(address string) bool {
+	return atOldDomain.MatchString(strings.TrimSpace(address))
+}

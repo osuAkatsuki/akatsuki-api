@@ -33,3 +33,18 @@ func TestWithoutOldDomain(t *testing.T) {
 		}
 	}
 }
+
+func TestIsAtOldDomain(t *testing.T) {
+	for address, want := range map[string]bool{
+		"someone@akatsuki.pw":      true,
+		"Someone@Akatsuki.PW ":     true,
+		"someone@mail.akatsuki.pw": true,
+		"someone@akatsuki.gg":      false,
+		"someone@notakatsuki.pw":   false,
+		"akatsuki.pw@example.com":  false,
+	} {
+		if got := IsAtOldDomain(address); got != want {
+			t.Errorf("IsAtOldDomain(%q) = %v, want %v", address, got, want)
+		}
+	}
+}

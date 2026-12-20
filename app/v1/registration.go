@@ -286,7 +286,7 @@ var emailValidator = ev.NewDepBuilder(ev.ValidatorMap{
 }).Build()
 
 func isValidEmail(email string) bool {
-	return isASCII(email) && !strings.ContainsAny(email, "\"<>") &&
+	return isASCII(email) && !common.IsAtOldDomain(email) && !strings.ContainsAny(email, "\"<>") &&
 		emailValidator.Validate(ev.NewInput(evmail.FromString(email))).IsValid()
 }
 

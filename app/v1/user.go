@@ -66,6 +66,9 @@ FROM users
 // UsersGET is the API handler for GET /users
 func UsersGET(md common.MethodData) common.CodeMessager {
 	shouldRet, whereClause, param := whereClauseUser(md, "users")
+	if shouldRet != nil && (*shouldRet).GetCode() == 404 {
+		return *shouldRet
+	}
 	if shouldRet != nil {
 		return userPutsMulti(md)
 	}
@@ -607,6 +610,11 @@ func whereClauseUser(md common.MethodData, tableName string) (*common.CodeMessag
 		}
 		return nil, tableName + ".id = ?", id
 	case md.Query("name") != "":
+		// MySQL can't compare the column with anything else.
+		if !isASCII(md.Query("name")) {
+			a := common.SimpleResponse(404, "That user could not be found!")
+			return &a, "", nil
+		}
 		return nil, tableName + ".username_safe = ?", common.SafeUsername(md.Query("name"))
 	}
 	a := common.SimpleResponse(400, "you need to pass either querystring parameters name or id")
@@ -647,6 +655,9 @@ func UserLookupGET(md common.MethodData) common.CodeMessager {
 	).Replace(name)
 	if name == "" {
 		return common.SimpleResponse(400, "please provide an username to start searching")
+	}
+	if !isASCII(name) { // MySQL can't compare the column with anything else.
+		return userLookupResponse{ResponseBase: common.ResponseBase{Code: 200}}
 	}
 	name = "%" + name + "%"
 

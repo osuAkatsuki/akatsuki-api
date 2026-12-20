@@ -18,3 +18,18 @@ func TestSafeUsername(t *testing.T) {
 		}
 	}
 }
+
+func TestWithoutOldDomain(t *testing.T) {
+	for _, test := range []struct{ text, want string }{
+		{"[url=https://akatsuki.pw/u/6021]me[/url]", "[url=https://akatsuki.gg/u/6021]me[/url]"},
+		{"https://relax.akatsuki.pw/u/1626?mode=0", "https://akatsuki.gg/rx/u/1626?mode=0"},
+		{"https://relax.akatsuki.pw/clans/invite/x", "https://akatsuki.gg/clans/invite/x"},
+		{"[img]https://a.relax.akatsuki.pw/1588[/img] https://a.akatsuki.pw/2", "[img]https://a.akatsuki.gg/1588[/img] https://a.akatsuki.gg/2"},
+		{"Akatsuki.PW and osu.akatsuki.pw", "akatsuki.gg and osu.akatsuki.gg"},
+		{"akatsuki.pwnd and akatsuki.gg/u/1", "akatsuki.pwnd and akatsuki.gg/u/1"},
+	} {
+		if got := WithoutOldDomain(test.text); got != test.want {
+			t.Errorf("WithoutOldDomain(%q) = %q, want %q", test.text, got, test.want)
+		}
+	}
+}

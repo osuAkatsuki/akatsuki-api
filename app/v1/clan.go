@@ -426,6 +426,8 @@ func ClanSettingsPOST(md common.MethodData) common.CodeMessager {
 	md.Unmarshal(&u)
 	u.Tag = strings.TrimSpace(u.Tag)
 	u.Name = strings.TrimSpace(u.Name)
+	u.Description = common.WithoutOldDomain(u.Description)
+	u.Background = common.WithoutOldDomain(u.Background)
 
 	// TODO: this should probably be an uploaded image to be safer..
 	/* if u.Icon != "" {

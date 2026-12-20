@@ -27,11 +27,10 @@ func ClansSelfGET(md common.MethodData) common.CodeMessager {
 	r := ownClanResponse{ResponseBase: common.ResponseBase{Code: 200}}
 	var c ownClan
 	err := md.DB.QueryRow(`
-		SELECT id, name, tag, description, icon, owner, status, background, invite
+		SELECT `+clanFields+`, background, COALESCE(invite, '')
 		FROM clans
 		WHERE owner = ?
-		LIMIT 1`, md.ID()).Scan(
-		&c.ID, &c.Name, &c.Tag, &c.Description, &c.Icon, &c.Owner, &c.Status, &c.Background, &c.Invite)
+		LIMIT 1`, md.ID()).Scan(append(c.Clan.fields(), &c.Background, &c.Invite)...)
 	if err == sql.ErrNoRows {
 		return r
 	}

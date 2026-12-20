@@ -21,6 +21,15 @@ type Clan struct {
 	Status      int    `json:"status"`
 }
 
+// clanFields are the columns that fields reads. Old clans can have NULL in some of them.
+const clanFields = "id, name, tag, COALESCE(description, ''), COALESCE(icon, ''), COALESCE(owner, 0), status"
+
+func (c *Clan) fields() []any {
+	return []any{&c.ID, &c.Name, &c.Tag, &c.Description, &c.Icon, &c.Owner, &c.Status}
+}
+
+var errClanNotFound = common.Refuse(404, "clan_not_found", "clan not found")
+
 const (
 	ClanClosed = iota
 	ClanOpen
@@ -43,6 +52,9 @@ func ClansGET(md common.MethodData) common.CodeMessager {
 		r := SingleClanResponse{}
 		var err error
 		r.Clan, err = getClan(common.Int(md.Query("id")), md)
+		if err == sql.ErrNoRows {
+			return errClanNotFound
+		}
 		if err != nil {
 			md.Err(err)
 			return Err500
@@ -55,7 +67,7 @@ func ClansGET(md common.MethodData) common.CodeMessager {
 		Clans []Clan `json:"clans"`
 	}
 	r := Res{}
-	rows, err := md.DB.Query("SELECT id, name, description, tag, icon, owner, status FROM clans " + common.Paginate(md.Query("p"), md.Query("l"), 50))
+	rows, err := md.DB.Query("SELECT " + clanFields + " FROM clans " + common.Paginate(md.Query("p"), md.Query("l"), 50))
 	if err != nil {
 		md.Err(err)
 		return Err500
@@ -63,7 +75,7 @@ func ClansGET(md common.MethodData) common.CodeMessager {
 	defer rows.Close()
 	for rows.Next() {
 		var c Clan
-		err = rows.Scan(&c.ID, &c.Name, &c.Description, &c.Tag, &c.Icon, &c.Owner, &c.Status)
+		err = rows.Scan(c.fields()...)
 		if err != nil {
 			md.Err(err)
 			return Err500
@@ -162,12 +174,17 @@ func ClanStatsGET(md common.MethodData) common.CodeMessager {
 	}
 	cms := clanModeStats{}
 	cms.Clan, err = getClan(id, md)
-	if err != nil {
-		return Res{Clan: cms}
+	if err == sql.ErrNoRows {
+		return errClanNotFound
 	}
-	q := `SELECT SUM(pp) / (COUNT(users.clan_id) + 1) AS pp, SUM(ranked_score),
-		SUM(total_score), SUM(playcount), SUM(replays_watched),
-		AVG(avg_accuracy), SUM(total_hits)
+	if err != nil {
+		md.Err(err)
+		return Err500
+	}
+	// Sums of nothing are NULL, which is the case if all members are restricted.
+	q := `SELECT COALESCE(SUM(pp) / (COUNT(users.clan_id) + 1), 0) AS pp, COALESCE(SUM(ranked_score), 0),
+		COALESCE(SUM(total_score), 0), COALESCE(SUM(playcount), 0), COALESCE(SUM(replays_watched), 0),
+		COALESCE(AVG(avg_accuracy), 0), COALESCE(SUM(total_hits), 0)
 		FROM user_stats INNER JOIN users ON users.id = user_stats.user_id
 		WHERE users.clan_id = ? AND user_stats.mode = ? AND users.privileges & 1`
 	var pp float64
@@ -218,7 +235,7 @@ func ResolveInviteGET(md common.MethodData) common.CodeMessager {
 	}
 
 	clan := Clan{}
-	err := md.DB.QueryRow("SELECT id, name, description, tag, icon, owner FROM clans WHERE invite = ?", s).Scan(&clan.ID, &clan.Name, &clan.Description, &clan.Tag, &clan.Icon, &clan.Owner)
+	err := md.DB.QueryRow("SELECT "+clanFields+" FROM clans WHERE invite = ?", s).Scan(clan.fields()...)
 	if err != nil {
 		if err == sql.ErrNoRows {
 			return common.SimpleResponse(404, "No clan with given invite found.")
@@ -244,7 +261,7 @@ func ClanJoinPOST(md common.MethodData) common.CodeMessager {
 		return Err500
 	}
 	if cID != 0 {
-		return common.SimpleResponse(403, "already joined a clan")
+		return common.Refuse(403, "already_in_a_clan", "already joined a clan")
 	}
 
 	var u struct {
@@ -270,7 +287,7 @@ func ClanJoinPOST(md common.MethodData) common.CodeMessager {
 
 		if err != nil {
 			if err == sql.ErrNoRows {
-				return common.SimpleResponse(404, "invalid invite provided")
+				return common.Refuse(404, "invite_not_found", "invalid invite provided")
 			}
 			md.Err(err)
 			return Err500
@@ -286,14 +303,14 @@ func ClanJoinPOST(md common.MethodData) common.CodeMessager {
 	c, err := getClan(u.ID, md)
 	if err != nil {
 		if err == sql.ErrNoRows {
-			return common.SimpleResponse(404, "clan not found")
+			return errClanNotFound
 		}
 		md.Err(err)
 		return Err500
 	}
 
 	if c.Status == 0 || (c.Status == 2 && !hasInvite) {
-		return common.SimpleResponse(403, "closed")
+		return common.Refuse(403, "closed", "closed")
 	}
 
 	var count int
@@ -304,33 +321,23 @@ func ClanJoinPOST(md common.MethodData) common.CodeMessager {
 	}
 
 	if count >= clanMemberLimit {
-		return common.SimpleResponse(403, "clan is full")
+		return common.Refuse(403, "full", "clan is full")
 	}
 
-	tx, err := md.DB.Begin()
-	if err != nil {
-		md.Err(err)
-		return Err500
-	}
-
-	if c.Status == 3 {
-		_, err = tx.Exec("INSERT INTO clan_requests VALUES (?, ?, DEFAULT) ON DUPLICATE KEY UPDATE time = NOW()", c.ID, md.ID())
+	if c.Status == ClanRequestsOpen {
+		_, err = md.DB.Exec("INSERT INTO clan_requests VALUES (?, ?, DEFAULT) ON DUPLICATE KEY UPDATE time = NOW()", c.ID, md.ID())
 		if err != nil {
-			tx.Rollback()
 			md.Err(err)
 			return Err500
 		}
 
 		return common.SimpleResponse(200, "join request sent")
 	}
-	_, err = tx.Exec("UPDATE users SET clan_id = ? WHERE id = ?", c.ID, md.ID())
+	_, err = md.DB.Exec("UPDATE users SET clan_id = ? WHERE id = ?", c.ID, md.ID())
 	if err != nil {
-		tx.Rollback()
 		md.Err(err)
 		return Err500
 	}
-
-	tx.Commit()
 
 	r.Clan = c
 	r.Code = 200
@@ -413,7 +420,7 @@ func ClanSettingsPOST(md common.MethodData) common.CodeMessager {
 	}
 
 	var c Clan
-	err := md.DB.QueryRow("SELECT id, tag, description, icon FROM clans WHERE owner = ?", md.ID()).Scan(&c.ID, &c.Tag, &c.Description, &c.Icon)
+	err := md.DB.QueryRow("SELECT "+clanFields+" FROM clans WHERE owner = ?", md.ID()).Scan(c.fields()...)
 	if err != nil {
 		if err == sql.ErrNoRows {
 			return common.SimpleResponse(401, "not authorised")
@@ -443,16 +450,16 @@ func ClanSettingsPOST(md common.MethodData) common.CodeMessager {
 		}
 	} */
 	if !clanNameRegex.MatchString(u.Name) {
-		return common.SimpleResponse(400, "Your clans name must contain alphanumerical characters, spaces, or any of _[]-.")
+		return common.Refuse(400, "name_invalid", "Your clans name must contain alphanumerical characters, spaces, or any of _[]-.")
 	} else if md.DB.QueryRow("SELECT 1 FROM clans WHERE name = ? AND id != ?", u.Name, c.ID).Scan(new(int)) != sql.ErrNoRows {
-		return common.SimpleResponse(403, "Another clan has already taken this name")
+		return common.Refuse(403, "name_taken", "Another clan has already taken this name")
 	}
 
 	tagRunes := []rune(u.Tag)
 	if len(tagRunes) > 8 || len(tagRunes) < 1 {
-		return common.SimpleResponse(400, "The given tag is too short or too long")
+		return common.Refuse(400, "tag_invalid", "The given tag is too short or too long")
 	} else if md.DB.QueryRow("SELECT 1 FROM clans WHERE tag = ? AND id != ?", u.Tag, c.ID).Scan(new(int)) != sql.ErrNoRows {
-		return common.SimpleResponse(403, "Another Clan has already taken this Tag")
+		return common.Refuse(403, "tag_taken", "Another Clan has already taken this Tag")
 	}
 
 	const subscriber = common.UserPrivilegeDonor | common.UserPrivilegePremium
@@ -577,29 +584,33 @@ func ClanKickPOST(md common.MethodData) common.CodeMessager {
 	return common.SimpleResponse(200, "success")
 }
 
-// ClanMembersGET retrieves the people who are in a certain clan.
+// ClanMembersGET retrieves a clan, by its id or its name, and the people who are in it.
 func ClanMembersGET(md common.MethodData) common.CodeMessager {
-	i := common.Int(md.Query("id"))
-	if i == 0 {
-		return ErrMissingField("id")
+	column, value := "id", any(common.Int(md.Query("id")))
+	if value == 0 {
+		column, value = "name", md.Query("name")
+	}
+	if value == "" {
+		return ErrMissingField("id|name")
 	}
 	type clanMembersData struct {
 		Clan
-		Members []userData `json:"members"`
+		Background string     `json:"background"`
+		Members    []userData `json:"members"`
 	}
 	cmd := clanMembersData{}
-	var err error
-	cmd.Clan, err = getClan(i, md)
+	err := md.DB.QueryRow("SELECT "+clanFields+", background FROM clans WHERE "+column+" = ?", value).
+		Scan(append(cmd.Clan.fields(), &cmd.Background)...)
+	if err == sql.ErrNoRows {
+		return errClanNotFound
+	}
 	if err != nil {
-		if err == sql.ErrNoRows {
-			return common.SimpleResponse(404, "clan not found")
-		}
 		md.Err(err)
 		return Err500
 	}
 
 	cmd.Members = make([]userData, 0)
-	rows, err := md.DB.Query(userFields+" WHERE (users.privileges & 3) = 3 AND clan_id = ?", i)
+	rows, err := md.DB.Query(userFields+" WHERE (users.privileges & 3) = 3 AND clan_id = ?", cmd.Clan.ID)
 	if err != nil {
 		if err == sql.ErrNoRows {
 			return struct {
@@ -655,7 +666,7 @@ func getClan(id int, md common.MethodData) (Clan, error) {
 	if id == 0 {
 		return c, nil // lol?
 	}
-	err := md.DB.QueryRow("SELECT id, name, description, tag, icon, owner, status FROM clans WHERE id = ?", id).Scan(&c.ID, &c.Name, &c.Description, &c.Tag, &c.Icon, &c.Owner, &c.Status)
+	err := md.DB.QueryRow("SELECT "+clanFields+" FROM clans WHERE id = ?", id).Scan(c.fields()...)
 
 	return c, err
 }

@@ -65,6 +65,8 @@ type Settings struct {
 	BEATMAPS_SERVICE_BASE_URL string
 	IP_LOOKUP_URL             string
 
+	PAYPAL_EMAIL_ADDRESS string
+
 	RECAPTCHA_SITE_KEY   string
 	RECAPTCHA_SECRET_KEY string
 
@@ -121,6 +123,8 @@ func LoadSettings() Settings {
 
 	settings.BEATMAPS_SERVICE_BASE_URL = getEnv("BEATMAPS_SERVICE_BASE_URL")
 	settings.IP_LOOKUP_URL = getEnv("IP_LOOKUP_URL")
+
+	settings.PAYPAL_EMAIL_ADDRESS = getEnv("PAYPAL_EMAIL_ADDRESS")
 
 	settings.RECAPTCHA_SITE_KEY = getEnv("RECAPTCHA_SITE_KEY")
 	settings.RECAPTCHA_SECRET_KEY = getEnv("RECAPTCHA_SECRET_KEY")

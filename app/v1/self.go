@@ -11,6 +11,8 @@ type donorInfoResponse struct {
 	HasDonor   bool                 `json:"has_donor"`
 	HasPremium bool                 `json:"has_premium"`
 	Expiration common.UnixTimestamp `json:"expiration"`
+	// PaypalEmail is who the website's form pays.
+	PaypalEmail string `json:"paypal_email"`
 }
 
 // UsersSelfDonorInfoGET returns information about the users' donor status
@@ -25,6 +27,7 @@ func UsersSelfDonorInfoGET(md common.MethodData) common.CodeMessager {
 	}
 	r.HasDonor = common.UserPrivileges(privileges)&common.UserPrivilegeDonor > 0
 	r.HasPremium = common.UserPrivileges(privileges)&common.UserPrivilegePremium > 0
+	r.PaypalEmail = common.GetSettings().PAYPAL_EMAIL_ADDRESS
 	r.Code = 200
 	return r
 }

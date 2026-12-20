@@ -39,7 +39,7 @@ func UserFirstGET(md common.MethodData) common.CodeMessager {
 		%[1]s.300_count, %[1]s.100_count, %[1]s.50_count,
 		%[1]s.gekis_count, %[1]s.katus_count, %[1]s.misses_count,
 		%[1]s.time, %[1]s.play_mode, %[1]s.accuracy, %[1]s.pp,
-		%[1]s.completed,
+		%[1]s.completed, %[1]s.pinned,
 
 		beatmaps.beatmap_id, beatmaps.beatmapset_id, beatmaps.beatmap_md5,
 		beatmaps.song_name, beatmaps.ar, beatmaps.od,
@@ -63,7 +63,7 @@ func UserFirstGET(md common.MethodData) common.CodeMessager {
 			&us.Count300, &us.Count100, &us.Count50,
 			&us.CountGeki, &us.CountKatu, &us.CountMiss,
 			&us.Time, &us.PlayMode, &us.Accuracy, &us.PP,
-			&us.Completed,
+			&us.Completed, &us.Pinned,
 
 			&us.Beatmap.BeatmapID, &us.Beatmap.BeatmapsetID, &us.Beatmap.BeatmapMD5,
 			&us.Beatmap.SongName, &us.Beatmap.AR, &us.Beatmap.OD,

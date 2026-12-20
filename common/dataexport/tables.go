@@ -111,8 +111,18 @@ var tables = []table{
 		FROM users_relationships r
 		JOIN users u ON u.id = r.user2
 		WHERE r.user1 = :user_id`},
+	// The game server stores the chat of a match or of a spectated player under a name of its own. Players know
+	// them as #multiplayer and #spectator.
 	{"messages_sent.json", `
-		SELECT m.created_at, m.recipient_channel AS channel, u.username AS recipient, m.content
+		SELECT
+			m.created_at,
+			CASE
+				WHEN m.recipient_channel LIKE '#multiplayer\_%' THEN '#multiplayer'
+				WHEN m.recipient_channel LIKE '#spectator\_%' THEN '#spectator'
+				ELSE m.recipient_channel
+			END AS channel,
+			u.username AS recipient,
+			m.content
 		FROM messages m
 		LEFT JOIN users u ON u.id = m.recipient_id
 		WHERE m.sender_id = :user_id`},

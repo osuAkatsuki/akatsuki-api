@@ -22,7 +22,11 @@ func TestSafeUsername(t *testing.T) {
 func TestWithoutOldDomain(t *testing.T) {
 	for _, test := range []struct{ text, want string }{
 		{"[url=https://akatsuki.pw/u/6021]me[/url]", "[url=https://akatsuki.gg/u/6021]me[/url]"},
-		{"https://relax.akatsuki.pw/u/1626?mode=0", "https://akatsuki.gg/rx/u/1626?mode=0"},
+		{"https://relax.akatsuki.pw/u/1626?mode=0", "https://akatsuki.gg/u/1626?rx=1&mode=0"},
+		{"[url=https://relax.akatsuki.pw/u/1588]b[/url]", "[url=https://akatsuki.gg/u/1588?rx=1]b[/url]"},
+		{"https://akatsuki.pw/rx/u/21933?mode=0", "https://akatsuki.gg/u/21933?rx=1&mode=0"},
+		{"https://www.akatsuki.pw/rx/u/Sour", "https://akatsuki.gg/u/Sour?rx=1"},
+		{"https://relax.akatsuki.pw/rx/u/9", "https://akatsuki.gg/u/9?rx=1"},
 		{"https://relax.akatsuki.pw/clans/invite/x", "https://akatsuki.gg/clans/invite/x"},
 		{"[img]https://a.relax.akatsuki.pw/1588[/img] https://a.akatsuki.pw/2", "[img]https://a.akatsuki.gg/1588[/img] https://a.akatsuki.gg/2"},
 		{"Akatsuki.PW and osu.akatsuki.pw", "akatsuki.gg and osu.akatsuki.gg"},

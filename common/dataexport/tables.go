@@ -5,10 +5,6 @@ type table struct {
 	query string
 }
 
-const scoreColumns = `id, beatmap_md5, play_mode AS mode, score, accuracy, pp, max_combo,
-	full_combo, mods, 300_count, 100_count, 50_count, gekis_count, katus_count, misses_count,
-	completed, pinned, FROM_UNIXTIME(time) AS played_at`
-
 // Columns are named one by one, so that a new column is only exported on purpose.
 var tables = []table{
 	{"account.json", `
@@ -69,9 +65,24 @@ var tables = []table{
 		SELECT game_mode, timeframe, score_type, score_value, started_at, ended_at, cancelled_at
 		FROM user_speedruns
 		WHERE user_id = :user_id`},
-	{"scores_vanilla.json", `SELECT ` + scoreColumns + ` FROM scores WHERE userid = :user_id`},
-	{"scores_relax.json", `SELECT ` + scoreColumns + ` FROM scores_relax WHERE userid = :user_id`},
-	{"scores_autopilot.json", `SELECT ` + scoreColumns + ` FROM scores_ap WHERE userid = :user_id`},
+	{"scores_vanilla.json", `
+		SELECT id, beatmap_md5, play_mode AS mode, score, accuracy, pp, max_combo,
+			full_combo, mods, 300_count, 100_count, 50_count, gekis_count, katus_count, misses_count,
+			completed, pinned, FROM_UNIXTIME(time) AS played_at
+		FROM scores
+		WHERE userid = :user_id`},
+	{"scores_relax.json", `
+		SELECT id, beatmap_md5, play_mode AS mode, score, accuracy, pp, max_combo,
+			full_combo, mods, 300_count, 100_count, 50_count, gekis_count, katus_count, misses_count,
+			completed, pinned, FROM_UNIXTIME(time) AS played_at
+		FROM scores_relax
+		WHERE userid = :user_id`},
+	{"scores_autopilot.json", `
+		SELECT id, beatmap_md5, play_mode AS mode, score, accuracy, pp, max_combo,
+			full_combo, mods, 300_count, 100_count, 50_count, gekis_count, katus_count, misses_count,
+			completed, pinned, FROM_UNIXTIME(time) AS played_at
+		FROM scores_ap
+		WHERE userid = :user_id`},
 	{"multiplayer_scores.json", `
 		SELECT match_id, game_id, mode, score, accuracy, max_combo, mods, count_300, count_100,
 			count_50, count_miss, count_geki, count_katu, passed, team, timestamp

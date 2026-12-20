@@ -68,7 +68,11 @@ func imageFormat(content []byte) (string, error) {
 	switch format {
 	case "gif":
 		// Every frame is as big as the image once it's decoded.
-		if countGIFFrames(content)*config.Width*config.Height > maxAnimationPixels {
+		frames, err := countGIFFrames(content)
+		if err != nil {
+			return "", err
+		}
+		if frames*config.Width*config.Height > maxAnimationPixels {
 			return "", errDimensions
 		}
 	case "jpeg":
@@ -82,43 +86,117 @@ func imageFormat(content []byte) (string, error) {
 // maxAnimationPixels is for all frames together, and takes as many bytes of memory.
 const maxAnimationPixels = 200_000_000
 
-// countGIFFrames goes over the blocks of a GIF without decoding them. It stops where the file is broken.
-func countGIFFrames(content []byte) int {
-	const header, colourTable = 13, 0x80
-	tableSize := func(flags byte) int {
-		if flags&colourTable == 0 {
-			return 0
+var errBrokenGIF = errors.New("the GIF is broken")
+
+// countGIFFrames goes over the blocks of a GIF without decoding them. It has to read them exactly like the
+// image/gif package does. Otherwise a file could hide its frames from this count.
+func countGIFFrames(content []byte) (int, error) {
+	const (
+		headerBytes     = 13
+		frameBytes      = 9
+		hasColourTable  = 0x80
+		extension       = 0x21
+		frame           = 0x2c
+		end             = 0x3b
+		plainText       = 0x01
+		graphicControl  = 0xf9
+		comment         = 0xfe
+		applicationData = 0xff
+	)
+	position := 0
+	take := func(count int) ([]byte, error) {
+		if position+count > len(content) {
+			return nil, errBrokenGIF
 		}
-		return 3 << (flags&7 + 1)
+		taken := content[position : position+count]
+		position += count
+		return taken, nil
 	}
-	if len(content) < header {
-		return 0
-	}
-	position := header + tableSize(content[10])
-	frames := 0
-	skipData := func() {
-		for position < len(content) && content[position] != 0 {
-			position += int(content[position]) + 1
+	takeColourTable := func(flags byte) error {
+		if flags&hasColourTable == 0 {
+			return nil
 		}
-		position++
+		_, err := take(3 << (flags&7 + 1))
+		return err
 	}
-	for position < len(content) {
-		switch content[position] {
-		case 0x21: // An extension, such as how long a frame is shown
-			position += 2
-			skipData()
-		case 0x2c: // A frame
-			if position+10 > len(content) {
-				return frames
+	// takeData takes blocks that start with their length, until an empty one.
+	takeData := func() error {
+		for {
+			size, err := take(1)
+			if err != nil || size[0] == 0 {
+				return err
 			}
-			frames++
-			position += 10 + tableSize(content[position+9]) + 1
-			skipData()
-		default:
-			return frames
+			if _, err := take(int(size[0])); err != nil {
+				return err
+			}
 		}
 	}
-	return frames
+	takeExtension := func() error {
+		label, err := take(1)
+		if err != nil {
+			return err
+		}
+		switch label[0] {
+		case plainText:
+			_, err = take(13)
+		case graphicControl:
+			_, err = take(6)
+			return err
+		case comment:
+		case applicationData:
+			var size []byte
+			if size, err = take(1); err == nil {
+				_, err = take(int(size[0]))
+			}
+		default:
+			return errBrokenGIF
+		}
+		if err != nil {
+			return err
+		}
+		return takeData()
+	}
+	takeFrame := func() error {
+		description, err := take(frameBytes)
+		if err != nil {
+			return err
+		}
+		if err := takeColourTable(description[frameBytes-1]); err != nil {
+			return err
+		}
+		if _, err := take(1); err != nil { // How its colours are compressed
+			return err
+		}
+		return takeData()
+	}
+
+	header, err := take(headerBytes)
+	if err != nil {
+		return 0, err
+	}
+	if err := takeColourTable(header[10]); err != nil {
+		return 0, err
+	}
+	for frames := 0; ; {
+		kind, err := take(1)
+		if err != nil {
+			return 0, err
+		}
+		switch kind[0] {
+		case extension:
+			err = takeExtension()
+		case frame:
+			frames++
+			err = takeFrame()
+		case end:
+			return frames, nil
+		default:
+			err = errBrokenGIF
+		}
+		if err != nil {
+			return 0, err
+		}
+	}
 }
 
 func refuseImage(err error) common.CodeMessager {

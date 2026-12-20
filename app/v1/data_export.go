@@ -35,7 +35,7 @@ func UsersSelfDataPOST(md common.MethodData) common.CodeMessager {
 	if md.Unmarshal(&request) != nil {
 		return ErrBadJSON
 	}
-	if refusal := checkOwnPassword(md, request.CurrentPassword); refusal != nil {
+	if _, refusal := checkOwnPassword(md, request.CurrentPassword); refusal != nil {
 		return refusal
 	}
 

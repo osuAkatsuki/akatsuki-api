@@ -15,25 +15,34 @@ import (
 
 var errTooManyPasswordChecks = common.Refuse(429, "too_many_password_checks", "You've tried this too often. Please try again in an hour.")
 
-// checkOwnPassword returns nil if it's the password of who is logged in.
-func checkOwnPassword(md common.MethodData, password string) common.CodeMessager {
+var errWrongPassword = common.Refuse(403, "wrong_password", "Wrong password.")
+
+// checkOwnPassword returns the hash of the player's password, or a refusal if they entered another one.
+func checkOwnPassword(md common.MethodData, password string) (hash string, refusal common.CodeMessager) {
 	allowed, err := limits.AllowPasswordCheck(md.R, md.ID())
 	if err != nil {
 		md.Err(err)
-		return Err500
+		return "", Err500
 	}
 	if !allowed {
-		return errTooManyPasswordChecks
+		return "", errTooManyPasswordChecks
 	}
-	var hash string
 	if err := md.DB.Get(&hash, "SELECT password_md5 FROM users WHERE id = ?", md.ID()); err != nil {
 		md.Err(err)
-		return Err500
+		return "", Err500
 	}
 	if !passwords.Matches(hash, password) {
-		return common.Refuse(403, "wrong_password", "Wrong password.")
+		return "", errWrongPassword
 	}
-	return nil
+	return hash, nil
+}
+
+// lockPassword tells if the password is still the one that was checked, and keeps it from changing until the
+// transaction is done.
+func lockPassword(tx *sql.Tx, userID int, checkedHash string) (unchanged bool, err error) {
+	var hash string
+	err = tx.QueryRow("SELECT password_md5 FROM users WHERE id = ? FOR UPDATE", userID).Scan(&hash)
+	return hash == checkedHash, err
 }
 
 // UsersSelfCredentialsPOST changes the email address, the password, or both.
@@ -46,7 +55,8 @@ func UsersSelfCredentialsPOST(md common.MethodData) common.CodeMessager {
 	if md.Unmarshal(&request) != nil {
 		return ErrBadJSON
 	}
-	if refusal := checkOwnPassword(md, request.CurrentPassword); refusal != nil {
+	checkedHash, refusal := checkOwnPassword(md, request.CurrentPassword)
+	if refusal != nil {
 		return refusal
 	}
 	if request.NewPassword != "" {
@@ -89,6 +99,12 @@ func UsersSelfCredentialsPOST(md common.MethodData) common.CodeMessager {
 
 	var newSession string
 	err := inTransaction(md, func(tx *sql.Tx) error {
+		if unchanged, err := lockPassword(tx, md.ID(), checkedHash); err != nil {
+			return err
+		} else if !unchanged {
+			refusal = errWrongPassword
+			return nil
+		}
 		if emailChanges {
 			if _, err := tx.Exec("UPDATE users SET email = ? WHERE id = ?", email, md.ID()); err != nil {
 				return err
@@ -116,6 +132,9 @@ func UsersSelfCredentialsPOST(md common.MethodData) common.CodeMessager {
 	if err != nil {
 		md.Err(err)
 		return Err500
+	}
+	if refusal != nil {
+		return refusal
 	}
 	if newSession != "" {
 		setCookie(md, sessionCookie, newSession, sessionLifetime)

@@ -26,8 +26,8 @@ func animation(t *testing.T, frames int, side int) []byte {
 
 func TestGIFFramesAreCounted(t *testing.T) {
 	for _, frames := range []int{1, 2, 25} {
-		if got := countGIFFrames(animation(t, frames, 40)); got != frames {
-			t.Errorf("counted %d frames, want %d", got, frames)
+		if got, err := countGIFFrames(animation(t, frames, 40)); got != frames || err != nil {
+			t.Errorf("counted %d frames (%v), want %d", got, err, frames)
 		}
 	}
 }
@@ -53,9 +53,25 @@ func TestSmallFilesThatNeedMuchMemoryAreRefused(t *testing.T) {
 	}
 }
 
-func TestBrokenGIFsDontCrash(t *testing.T) {
-	whole := animation(t, 3, 40)
+// Whatever the decoder accepts must have been counted right, also in files that somebody made to cheat.
+func TestNoFrameIsMissed(t *testing.T) {
+	whole := animation(t, 3, 8)
+	for position := range whole {
+		for _, value := range []byte{0x00, 0x01, 0x21, 0x2c, 0x3b, 0xf9, 0xfe, 0xff} {
+			changed := bytes.Clone(whole)
+			changed[position] = value
+			decoded, err := gif.DecodeAll(bytes.NewReader(changed))
+			if err != nil {
+				continue
+			}
+			if got, err := countGIFFrames(changed); got < len(decoded.Image) && err == nil {
+				t.Errorf("byte %d as %#x: counted %d frames, but there are %d", position, value, got, len(decoded.Image))
+			}
+		}
+	}
 	for length := range whole {
-		countGIFFrames(whole[:length])
+		if _, err := countGIFFrames(whole[:length]); err == nil {
+			t.Errorf("a file that ends after %d bytes was accepted", length)
+		}
 	}
 }

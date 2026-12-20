@@ -170,14 +170,10 @@ func SessionPOST(md common.MethodData) common.CodeMessager {
 // Otherwise somebody who knows the old password could log in while its owner changes it.
 func logInWith(md common.MethodData, userID int, checkedHash string, password string) (token string, err error) {
 	err = inTransaction(md, func(tx *sql.Tx) error {
-		var hash string
-		if err := tx.QueryRow("SELECT password_md5 FROM users WHERE id = ? FOR UPDATE", userID).Scan(&hash); err != nil {
+		if unchanged, err := lockPassword(tx, userID, checkedHash); err != nil || !unchanged {
 			return err
 		}
-		if hash != checkedHash {
-			return nil
-		}
-		if passwords.NeedsRehash(hash) {
+		if passwords.NeedsRehash(checkedHash) {
 			if err := savePassword(tx, userID, password); err != nil {
 				return err
 			}

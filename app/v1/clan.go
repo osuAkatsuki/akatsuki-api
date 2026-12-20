@@ -21,13 +21,6 @@ type Clan struct {
 	Status      int    `json:"status"`
 }
 
-// clanFields are the columns that fields reads. Old clans can have NULL in some of them.
-const clanFields = "id, name, tag, COALESCE(description, ''), COALESCE(icon, ''), COALESCE(owner, 0), status"
-
-func (c *Clan) fields() []any {
-	return []any{&c.ID, &c.Name, &c.Tag, &c.Description, &c.Icon, &c.Owner, &c.Status}
-}
-
 var errClanNotFound = common.Refuse(404, "clan_not_found", "clan not found")
 
 const (
@@ -67,7 +60,7 @@ func ClansGET(md common.MethodData) common.CodeMessager {
 		Clans []Clan `json:"clans"`
 	}
 	r := Res{}
-	rows, err := md.DB.Query("SELECT " + clanFields + " FROM clans " + common.Paginate(md.Query("p"), md.Query("l"), 50))
+	rows, err := md.DB.Query("SELECT id, name, description, tag, icon, owner, status FROM clans " + common.Paginate(md.Query("p"), md.Query("l"), 50))
 	if err != nil {
 		md.Err(err)
 		return Err500
@@ -75,7 +68,7 @@ func ClansGET(md common.MethodData) common.CodeMessager {
 	defer rows.Close()
 	for rows.Next() {
 		var c Clan
-		err = rows.Scan(c.fields()...)
+		err = rows.Scan(&c.ID, &c.Name, &c.Description, &c.Tag, &c.Icon, &c.Owner, &c.Status)
 		if err != nil {
 			md.Err(err)
 			return Err500
@@ -235,7 +228,7 @@ func ResolveInviteGET(md common.MethodData) common.CodeMessager {
 	}
 
 	clan := Clan{}
-	err := md.DB.QueryRow("SELECT "+clanFields+" FROM clans WHERE invite = ?", s).Scan(clan.fields()...)
+	err := md.DB.QueryRow("SELECT id, name, description, tag, icon, owner FROM clans WHERE invite = ?", s).Scan(&clan.ID, &clan.Name, &clan.Description, &clan.Tag, &clan.Icon, &clan.Owner)
 	if err != nil {
 		if err == sql.ErrNoRows {
 			return common.SimpleResponse(404, "No clan with given invite found.")
@@ -254,164 +247,135 @@ func ClanJoinPOST(md common.MethodData) common.CodeMessager {
 		return common.SimpleResponse(401, "not authorised")
 	}
 
-	var cID int
-	err := md.DB.QueryRow("SELECT clan_id FROM users WHERE id = ?", md.ID()).Scan(&cID)
-	if err != nil {
-		md.Err(err)
-		return Err500
-	}
-	if cID != 0 {
-		return common.Refuse(403, "already_in_a_clan", "already joined a clan")
-	}
-
 	var u struct {
 		ID     int    `json:"id,omitempty"`
 		Invite string `json:"invite,omitempty"`
 	}
-
 	md.Unmarshal(&u)
 	u.Invite = strings.TrimSpace(u.Invite)
-	if u.ID == 0 && u.Invite == "" {
+	if u.ID <= 0 && u.Invite == "" {
 		return common.SimpleResponse(400, "id or invite required")
 	}
 
-	r := struct {
-		common.ResponseBase
-		Clan Clan `json:"clan"`
-	}{}
-	var hasInvite bool
-
-	if u.Invite != "" {
-		row := md.DB.QueryRow("SELECT id FROM clans where invite = ?", u.Invite)
-		err = row.Scan(&u.ID)
-
+	// The player and the clan stay locked until the end, so that what was checked is still true when it's saved.
+	var clan Clan
+	var answer common.CodeMessager
+	err := inTransaction(md, func(tx *sql.Tx) error {
+		current, err := lockClanOf(tx, md.ID())
 		if err != nil {
-			if err == sql.ErrNoRows {
-				return common.Refuse(404, "invite_not_found", "invalid invite provided")
-			}
-			md.Err(err)
-			return Err500
+			return err
+		}
+		if current != 0 {
+			answer = common.Refuse(403, "already_in_a_clan", "already joined a clan")
+			return nil
 		}
 
-		hasInvite = true
-	}
-
-	if u.ID <= 0 {
-		return common.SimpleResponse(400, "invalid id parameter")
-	}
-
-	c, err := getClan(u.ID, md)
-	if err != nil {
+		if u.Invite != "" {
+			err = tx.QueryRow("SELECT id, name, description, tag, icon, owner, status FROM clans WHERE invite = ? FOR UPDATE", u.Invite).
+				Scan(&clan.ID, &clan.Name, &clan.Description, &clan.Tag, &clan.Icon, &clan.Owner, &clan.Status)
+		} else {
+			err = tx.QueryRow("SELECT id, name, description, tag, icon, owner, status FROM clans WHERE id = ? FOR UPDATE", u.ID).
+				Scan(&clan.ID, &clan.Name, &clan.Description, &clan.Tag, &clan.Icon, &clan.Owner, &clan.Status)
+		}
+		if err == sql.ErrNoRows && u.Invite != "" {
+			answer = common.Refuse(404, "invite_not_found", "invalid invite provided")
+			return nil
+		}
 		if err == sql.ErrNoRows {
-			return errClanNotFound
+			answer = errClanNotFound
+			return nil
 		}
-		md.Err(err)
-		return Err500
-	}
-
-	if c.Status == 0 || (c.Status == 2 && !hasInvite) {
-		return common.Refuse(403, "closed", "closed")
-	}
-
-	var count int
-	err = md.DB.QueryRow("SELECT COUNT(id) FROM users WHERE clan_id = ?", c.ID).Scan(&count)
-	if err != nil {
-		md.Err(err)
-		return Err500
-	}
-
-	if count >= clanMemberLimit {
-		return common.Refuse(403, "full", "clan is full")
-	}
-
-	if c.Status == ClanRequestsOpen {
-		_, err = md.DB.Exec("INSERT INTO clan_requests VALUES (?, ?, DEFAULT) ON DUPLICATE KEY UPDATE time = NOW()", c.ID, md.ID())
 		if err != nil {
-			md.Err(err)
-			return Err500
+			return err
+		}
+		if clan.Status == ClanClosed || (clan.Status == ClanInviteOnly && u.Invite == "") {
+			answer = common.Refuse(403, "closed", "closed")
+			return nil
 		}
 
-		return common.SimpleResponse(200, "join request sent")
-	}
-	_, err = md.DB.Exec("UPDATE users SET clan_id = ? WHERE id = ?", c.ID, md.ID())
+		var members int
+		if err := tx.QueryRow("SELECT COUNT(id) FROM users WHERE clan_id = ?", clan.ID).Scan(&members); err != nil {
+			return err
+		}
+		if members >= clanMemberLimit {
+			answer = common.Refuse(403, "full", "clan is full")
+			return nil
+		}
+
+		if clan.Status == ClanRequestsOpen {
+			answer = common.SimpleResponse(200, "join request sent")
+			_, err = tx.Exec("INSERT INTO clan_requests VALUES (?, ?, DEFAULT) ON DUPLICATE KEY UPDATE time = NOW()", clan.ID, md.ID())
+			return err
+		}
+		_, err = tx.Exec("UPDATE users SET clan_id = ? WHERE id = ?", clan.ID, md.ID())
+		return err
+	})
 	if err != nil {
 		md.Err(err)
 		return Err500
 	}
-
-	r.Clan = c
-	r.Code = 200
+	if answer != nil {
+		return answer
+	}
 
 	md.R.Publish("api:update_user_clan", strconv.Itoa(md.ID()))
 
-	return r
+	return SingleClanResponse{common.ResponseBase{Code: 200}, clan}
 }
 
+// lockClanOf returns the clan that a player is in, or 0. It can't change until the end of the transaction.
+func lockClanOf(tx *sql.Tx, userID int) (clanID int, err error) {
+	err = tx.QueryRow("SELECT clan_id FROM users WHERE id = ? FOR UPDATE", userID).Scan(&clanID)
+	return clanID, err
+}
+
+// ClanLeavePOST takes the player out of their clan. If it's theirs, all others leave it too, and it's deleted.
 func ClanLeavePOST(md common.MethodData) common.CodeMessager {
 	if md.ID() == 0 {
 		return common.SimpleResponse(401, "not authorised")
 	}
 
-	clanId := 0
-	row := md.DB.QueryRowx("SELECT clan_id FROM users WHERE id = ?", md.ID())
-	if err := row.Scan(&clanId); err != nil {
-		md.Err(err)
-		return Err500
-	}
-	if clanId == 0 {
-		return common.SimpleResponse(403, "You haven't joined any clan...")
-	}
-	clan, err := getClan(clanId, md)
+	message := "success"
+	var refusal common.CodeMessager
+	err := inTransaction(md, func(tx *sql.Tx) error {
+		clanID, err := lockClanOf(tx, md.ID())
+		if err != nil {
+			return err
+		}
+		if clanID == 0 {
+			refusal = common.SimpleResponse(403, "You haven't joined any clan...")
+			return nil
+		}
+
+		var owner int
+		err = tx.QueryRow("SELECT owner FROM clans WHERE id = ? FOR UPDATE", clanID).Scan(&owner)
+		// Players can still be in a clan that doesn't exist anymore.
+		if err != nil && err != sql.ErrNoRows {
+			return err
+		}
+		if owner != md.ID() {
+			_, err = tx.Exec("UPDATE users SET clan_id = 0 WHERE id = ?", md.ID())
+			return err
+		}
+
+		message = "disbanded"
+		if _, err := tx.Exec("UPDATE users SET clan_id = 0 WHERE clan_id = ?", clanID); err != nil {
+			return err
+		}
+		_, err = tx.Exec("DELETE FROM clans WHERE id = ?", clanID)
+		return err
+	})
 	if err != nil {
 		md.Err(err)
 		return Err500
 	}
-
-	tx, err := md.DB.Begin()
-	if err != nil {
-		md.Err(err)
-		return Err500
+	if refusal != nil {
+		return refusal
 	}
-
-	disbanded := false
-	if clan.Owner == md.ID() {
-		_, err = tx.Exec("UPDATE users SET clan_id = 0 WHERE clan_id = ?", clan.ID)
-		if err != nil {
-			tx.Rollback()
-			md.Err(err)
-			return Err500
-		}
-
-		err := disbandClan(clan.ID, md)
-		if err != nil {
-			tx.Rollback()
-			md.Err(err)
-			return Err500
-		}
-		disbanded = true
-	} else {
-		_, err := tx.Exec("UPDATE users SET clan_id = 0 WHERE id = ?", md.ID())
-		if err != nil {
-			tx.Rollback()
-			md.Err(err)
-			return Err500
-		}
-	}
-
-	tx.Commit()
 
 	md.R.Publish("api:update_user_clan", strconv.Itoa(md.ID()))
 
-	message := "success"
-	if disbanded {
-		message = "disbanded"
-	}
 	return common.SimpleResponse(200, message)
-}
-
-func disbandClan(clanId int, md common.MethodData) error {
-	_, err := md.DB.Exec("DELETE FROM clans WHERE id = ?", clanId)
-	return err
 }
 
 func ClanSettingsPOST(md common.MethodData) common.CodeMessager {
@@ -420,7 +384,7 @@ func ClanSettingsPOST(md common.MethodData) common.CodeMessager {
 	}
 
 	var c Clan
-	err := md.DB.QueryRow("SELECT "+clanFields+" FROM clans WHERE owner = ?", md.ID()).Scan(c.fields()...)
+	err := md.DB.QueryRow("SELECT id, tag, description, icon FROM clans WHERE owner = ?", md.ID()).Scan(&c.ID, &c.Tag, &c.Description, &c.Icon)
 	if err != nil {
 		if err == sql.ErrNoRows {
 			return common.SimpleResponse(401, "not authorised")
@@ -586,23 +550,23 @@ func ClanKickPOST(md common.MethodData) common.CodeMessager {
 
 // ClanMembersGET retrieves a clan, by its id or its name, and the people who are in it.
 func ClanMembersGET(md common.MethodData) common.CodeMessager {
-	column, value := "id", any(common.Int(md.Query("id")))
-	if value == 0 {
-		column, value = "name", md.Query("name")
-	}
-	if value == "" {
-		return ErrMissingField("id|name")
-	}
 	type clanMembersData struct {
 		Clan
 		Members []userData `json:"members"`
 	}
 	cmd := clanMembersData{}
-	err := md.DB.QueryRow("SELECT "+clanFields+" FROM clans WHERE "+column+" = ?", value).Scan(cmd.Clan.fields()...)
-	if err == sql.ErrNoRows {
-		return errClanNotFound
+	var err error
+	if id := common.Int(md.Query("id")); id != 0 {
+		cmd.Clan, err = getClan(id, md)
+	} else if name := md.Query("name"); name != "" {
+		cmd.Clan, err = getClanByName(name, md)
+	} else {
+		return ErrMissingField("id|name")
 	}
 	if err != nil {
+		if err == sql.ErrNoRows {
+			return errClanNotFound
+		}
 		md.Err(err)
 		return Err500
 	}
@@ -664,7 +628,14 @@ func getClan(id int, md common.MethodData) (Clan, error) {
 	if id == 0 {
 		return c, nil // lol?
 	}
-	err := md.DB.QueryRow("SELECT "+clanFields+" FROM clans WHERE id = ?", id).Scan(c.fields()...)
+	err := md.DB.QueryRow("SELECT id, name, description, tag, icon, owner, status FROM clans WHERE id = ?", id).Scan(&c.ID, &c.Name, &c.Description, &c.Tag, &c.Icon, &c.Owner, &c.Status)
+
+	return c, err
+}
+
+func getClanByName(name string, md common.MethodData) (Clan, error) {
+	c := Clan{}
+	err := md.DB.QueryRow("SELECT id, name, description, tag, icon, owner, status FROM clans WHERE name = ?", name).Scan(&c.ID, &c.Name, &c.Description, &c.Tag, &c.Icon, &c.Owner, &c.Status)
 
 	return c, err
 }

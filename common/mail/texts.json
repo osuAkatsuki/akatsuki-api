@@ -1,0 +1,324 @@
+{
+  "de": {
+    "password_reset": {
+      "subject": "Anleitung zum Zurücksetzen deines Akatsuki-Passworts",
+      "body": "Hey <b>%s</b>!<br/><br/>Jemand (<i>hoffentlich du</i>) möchte das Passwort für deinen Account zurücksetzen. Wenn du das warst, <a href='%s'>klick bitte hier</a>, um dein Passwort auf Akatsuki zurückzusetzen.<br/>Falls nicht, ignorier diese E-Mail einfach."
+    },
+    "data_exported": {
+      "subject": "Eine Kopie deiner Akatsuki-Daten wurde heruntergeladen",
+      "body": "Hey <b>%s</b>!<br/><br/>Jemand, der in deinen Account eingeloggt ist, hat gerade eine Kopie deiner Akatsuki-Daten heruntergeladen. Wenn du das warst, kannst du diese E-Mail ignorieren.<br/>Falls nicht, <a href='%s'>setz bitte dein Passwort zurück</a>."
+    },
+    "email_changed": {
+      "subject": "Die E-Mail-Adresse deines Akatsuki-Accounts wurde geändert",
+      "body": "Hey <b>%s</b>!<br/><br/>Die E-Mail-Adresse deines Akatsuki-Accounts wurde gerade geändert, deshalb kommen E-Mails zu deinem Account nicht mehr hier an. Wenn du das warst, kannst du diese E-Mail ignorieren.<br/>Falls nicht, kennt vielleicht jemand anderes dein Passwort. Schreib dann bitte sofort an support@akatsuki.gg oder öffne ein Ticket auf unserem <a href='%s'>Discord-Server</a>."
+    }
+  },
+  "en": {
+    "password_reset": {
+      "subject": "Akatsuki password recovery instructions",
+      "body": "Hey <b>%s</b>!<br/><br/>Someone (<i>which we really hope was you</i>), requested a password reset for your account. In case it was you, please <a href='%s'>click here</a> to reset your password on Akatsuki.<br/>Otherwise, silently ignore this email."
+    },
+    "data_exported": {
+      "subject": "A copy of your Akatsuki data was downloaded",
+      "body": "Hey <b>%s</b>!<br/><br/>Somebody who is logged in to your account just downloaded a copy of your Akatsuki data. If that was you, you can ignore this email.<br/>Otherwise, please <a href='%s'>reset your password</a>."
+    },
+    "email_changed": {
+      "subject": "The email address of your Akatsuki account was changed",
+      "body": "Hey <b>%s</b>!<br/><br/>The email address of your Akatsuki account was just changed, so emails about it no longer come here. If that was you, you can ignore this email.<br/>Otherwise, somebody else may know your password. Please write to support@akatsuki.gg or open a ticket on our <a href='%s'>Discord server</a> right away."
+    }
+  },
+  "es": {
+    "password_reset": {
+      "subject": "Instrucciones para recuperar tu contraseña de Akatsuki",
+      "body": "¡Hola, <b>%s</b>!<br/><br/>Alguien (<i>esperamos de verdad que fueras tú</i>) ha pedido restablecer la contraseña de tu cuenta. Si fuiste tú, <a href='%s'>haz clic aquí</a> para restablecer tu contraseña de Akatsuki.<br/>Si no, simplemente ignora este correo."
+    },
+    "data_exported": {
+      "subject": "Se ha descargado una copia de tus datos de Akatsuki",
+      "body": "¡Hola, <b>%s</b>!<br/><br/>Alguien con la sesión iniciada en tu cuenta acaba de descargar una copia de tus datos de Akatsuki. Si fuiste tú, puedes ignorar este correo.<br/>Si no, <a href='%s'>restablece tu contraseña</a>."
+    },
+    "email_changed": {
+      "subject": "Se ha cambiado el correo de tu cuenta de Akatsuki",
+      "body": "¡Hola, <b>%s</b>!<br/><br/>Se acaba de cambiar el correo de tu cuenta de Akatsuki, así que los mensajes sobre ella ya no llegarán aquí. Si fuiste tú, puedes ignorar este mensaje.<br/>Si no, puede que otra persona sepa tu contraseña. Escribe a support@akatsuki.gg o abre un ticket en nuestro <a href='%s'>servidor de Discord</a> cuanto antes."
+    }
+  },
+  "fi": {
+    "password_reset": {
+      "subject": "Ohjeet Akatsuki-salasanan palauttamiseen",
+      "body": "Hei <b>%s</b>!<br/><br/>Joku (<i>toivottavasti sinä</i>) pyysi tilisi salasanan vaihtoa. Jos se olit sinä, <a href='%s'>klikkaa tästä</a> ja vaihda Akatsuki-salasanasi.<br/>Muussa tapauksessa voit jättää tämän viestin huomiotta."
+    },
+    "data_exported": {
+      "subject": "Akatsuki-tiedoistasi ladattiin kopio",
+      "body": "Hei <b>%s</b>!<br/><br/>Joku tilillesi kirjautunut latasi juuri kopion Akatsuki-tiedoistasi. Jos se olit sinä, voit jättää tämän viestin huomiotta.<br/>Muussa tapauksessa <a href='%s'>vaihda salasanasi</a>."
+    },
+    "email_changed": {
+      "subject": "Akatsuki-tilisi sähköpostiosoite vaihdettiin",
+      "body": "Hei <b>%s</b>!<br/><br/>Akatsuki-tilisi sähköpostiosoite vaihdettiin juuri, joten tiliäsi koskevat viestit eivät enää tule tähän osoitteeseen. Jos vaihdoit sen itse, voit jättää tämän viestin huomiotta.<br/>Muussa tapauksessa joku muu saattaa tietää salasanasi. Kirjoita heti osoitteeseen support@akatsuki.gg tai avaa tukipyyntö <a href='%s'>Discord-palvelimellamme</a>."
+    }
+  },
+  "fr": {
+    "password_reset": {
+      "subject": "Instructions pour récupérer ton mot de passe Akatsuki",
+      "body": "Salut <b>%s</b> !<br/><br/>Quelqu'un (<i>toi, on l'espère vraiment</i>) a demandé à réinitialiser le mot de passe de ton compte. Si c'était bien toi, <a href='%s'>clique ici</a> pour réinitialiser ton mot de passe sur Akatsuki.<br/>Sinon, ignore simplement cet e-mail."
+    },
+    "data_exported": {
+      "subject": "Une copie de tes données Akatsuki a été téléchargée",
+      "body": "Salut <b>%s</b> !<br/><br/>Quelqu'un qui est connecté à ton compte vient de télécharger une copie de tes données Akatsuki. Si c'était toi, tu peux ignorer cet e-mail.<br/>Sinon, <a href='%s'>réinitialise ton mot de passe</a>."
+    },
+    "email_changed": {
+      "subject": "L'adresse e-mail de ton compte Akatsuki a été changée",
+      "body": "Salut <b>%s</b> !<br/><br/>L'adresse e-mail de ton compte Akatsuki vient d'être changée : les e-mails à son sujet n'arriveront donc plus ici. Si c'était toi, tu peux ignorer cet e-mail.<br/>Sinon, quelqu'un d'autre connaît peut-être ton mot de passe. Écris tout de suite à support@akatsuki.gg ou ouvre un ticket sur notre <a href='%s'>serveur Discord</a>."
+    }
+  },
+  "hu": {
+    "password_reset": {
+      "subject": "Akatsuki jelszó-helyreállítási útmutató",
+      "body": "Szia, <b>%s</b>!<br/><br/>Valaki (<i>nagyon reméljük, hogy te</i>) új jelszót kért a fiókodhoz. Ha te voltál, <a href='%s'>kattints ide</a>, és állíts be új jelszót az Akatsukin.<br/>Ha nem, egyszerűen hagyd figyelmen kívül ezt az e-mailt."
+    },
+    "data_exported": {
+      "subject": "Letöltötték az Akatsuki-adataid másolatát",
+      "body": "Szia, <b>%s</b>!<br/><br/>Valaki, aki be van jelentkezve a fiókodba, most letöltötte az Akatsuki-adataid másolatát. Ha te voltál, nincs teendőd ezzel az e-maillel.<br/>Ha nem, <a href='%s'>állíts be új jelszót</a>."
+    },
+    "email_changed": {
+      "subject": "Megváltozott az Akatsuki-fiókod e-mail-címe",
+      "body": "Szia, <b>%s</b>!<br/><br/>Az Akatsuki-fiókod e-mail-címe most megváltozott, ezért a fiókoddal kapcsolatos e-mailek már nem ide érkeznek. Ha te voltál, nincs teendőd ezzel az e-maillel.<br/>Ha nem, lehet, hogy valaki más is tudja a jelszavadat. Írj azonnal a support@akatsuki.gg címre, vagy nyiss egy hibajegyet a <a href='%s'>Discord-szerverünkön</a>."
+    }
+  },
+  "id": {
+    "password_reset": {
+      "subject": "Petunjuk pemulihan kata sandi Akatsuki",
+      "body": "Hai <b>%s</b>!<br/><br/>Seseorang (<i>yang kami harap banget itu kamu</i>) meminta pengaturan ulang kata sandi untuk akunmu. Kalau itu memang kamu, <a href='%s'>klik di sini</a> untuk mengatur ulang kata sandi Akatsuki kamu.<br/>Kalau bukan, abaikan saja email ini."
+    },
+    "data_exported": {
+      "subject": "Salinan data Akatsuki kamu telah diunduh",
+      "body": "Hai <b>%s</b>!<br/><br/>Seseorang yang masuk ke akunmu baru saja mengunduh salinan data Akatsuki kamu. Kalau itu kamu, abaikan saja email ini.<br/>Kalau bukan, segera <a href='%s'>atur ulang kata sandi kamu</a>."
+    },
+    "email_changed": {
+      "subject": "Alamat email akun Akatsuki kamu telah diganti",
+      "body": "Hai <b>%s</b>!<br/><br/>Alamat email akun Akatsuki kamu baru saja diganti, jadi email tentang akunmu tidak akan dikirim ke sini lagi. Kalau itu kamu, abaikan saja email ini.<br/>Kalau bukan, mungkin ada orang lain yang tahu kata sandi kamu. Segera kirim email ke support@akatsuki.gg atau buka tiket di <a href='%s'>server Discord</a> kami."
+    }
+  },
+  "it": {
+    "password_reset": {
+      "subject": "Istruzioni per recuperare la password di Akatsuki",
+      "body": "Ehi <b>%s</b>!<br/><br/>Qualcuno (<i>e speriamo davvero che sia stato tu</i>) ha chiesto di reimpostare la password del tuo account. Se sei stato tu, <a href='%s'>clicca qui</a> per reimpostare la tua password su Akatsuki.<br/>Altrimenti, ignora pure questa email."
+    },
+    "data_exported": {
+      "subject": "È stata scaricata una copia dei tuoi dati di Akatsuki",
+      "body": "Ehi <b>%s</b>!<br/><br/>Qualcuno che ha effettuato l'accesso al tuo account ha appena scaricato una copia dei tuoi dati di Akatsuki. Se sei stato tu, puoi ignorare questa email.<br/>Altrimenti, <a href='%s'>reimposta la tua password</a>."
+    },
+    "email_changed": {
+      "subject": "L'indirizzo email del tuo account Akatsuki è stato cambiato",
+      "body": "Ehi <b>%s</b>!<br/><br/>L'indirizzo email del tuo account Akatsuki è appena stato cambiato, quindi le email che lo riguardano non arriveranno più qui. Se sei stato tu, puoi ignorare questa email.<br/>Altrimenti, qualcun altro potrebbe conoscere la tua password. Scrivi subito a support@akatsuki.gg o apri un ticket nel nostro <a href='%s'>server Discord</a>."
+    }
+  },
+  "ja": {
+    "password_reset": {
+      "subject": "Akatsukiのパスワード再設定のご案内",
+      "body": "こんにちは、<b>%s</b>さん！<br/><br/>誰か（<i>あなただといいのですが</i>）が、あなたのアカウントのパスワードリセットをリクエストしました。自分でリクエストした場合は、<a href='%s'>ここをクリック</a>してAkatsukiのパスワードをリセットしてください。<br/>心当たりがない場合は、このメールをそのまま無視してください。"
+    },
+    "data_exported": {
+      "subject": "Akatsukiのデータのコピーがダウンロードされました",
+      "body": "こんにちは、<b>%s</b>さん！<br/><br/>あなたのアカウントにログインしている人が、Akatsukiのデータのコピーをダウンロードしました。自分でダウンロードした場合は、このメールを無視してください。<br/>心当たりがない場合は、<a href='%s'>パスワードをリセット</a>してください。"
+    },
+    "email_changed": {
+      "subject": "Akatsukiアカウントのメールアドレスが変更されました",
+      "body": "こんにちは、<b>%s</b>さん！<br/><br/>Akatsukiアカウントのメールアドレスが変更されたため、今後アカウントに関するメールはこのアドレスには届きません。自分で変更した場合は、このメールを無視してください。<br/>心当たりがない場合は、誰かにパスワードを知られている可能性があります。すぐにsupport@akatsuki.ggまでメールを送るか、<a href='%s'>Discordサーバー</a>でチケットを作成してください。"
+    }
+  },
+  "ko": {
+    "password_reset": {
+      "subject": "Akatsuki 비밀번호 재설정 안내",
+      "body": "안녕하세요, <b>%s</b>님!<br/><br/>누군가(<i>본인이었기를 진심으로 바라요</i>) 이 계정의 비밀번호 재설정을 요청했어요. 본인이 맞다면 <a href='%s'>여기를 눌러</a> Akatsuki 비밀번호를 재설정해 주세요.<br/>본인이 아니라면 이 이메일을 조용히 무시해 주세요."
+    },
+    "data_exported": {
+      "subject": "Akatsuki 데이터 사본이 다운로드됐어요",
+      "body": "안녕하세요, <b>%s</b>님!<br/><br/>내 계정에 로그인한 누군가가 방금 Akatsuki 데이터 사본을 다운로드했어요. 본인이 한 일이라면 이 이메일을 무시해도 돼요.<br/>본인이 아니라면 <a href='%s'>비밀번호를 재설정</a>해 주세요."
+    },
+    "email_changed": {
+      "subject": "Akatsuki 계정의 이메일 주소가 변경됐어요",
+      "body": "안녕하세요, <b>%s</b>님!<br/><br/>방금 Akatsuki 계정의 이메일 주소가 변경되어, 앞으로 계정 관련 이메일은 이 주소로 오지 않아요. 본인이 한 일이라면 이 이메일을 무시해도 돼요.<br/>본인이 아니라면 다른 사람이 비밀번호를 알고 있을 수 있어요. 바로 support@akatsuki.gg로 이메일을 보내거나 <a href='%s'>Discord 서버</a>에서 티켓을 열어 주세요."
+    }
+  },
+  "ms": {
+    "password_reset": {
+      "subject": "Arahan pemulihan kata laluan Akatsuki",
+      "body": "Hai <b>%s</b>!<br/><br/>Seseorang (<i>yang kami harap sangat ialah anda</i>) telah meminta supaya kata laluan akaun anda diset semula. Kalau itu anda, sila <a href='%s'>klik di sini</a> untuk set semula kata laluan anda di Akatsuki.<br/>Kalau bukan, abaikan sahaja e-mel ini."
+    },
+    "data_exported": {
+      "subject": "Salinan data Akatsuki anda telah dimuat turun",
+      "body": "Hai <b>%s</b>!<br/><br/>Seseorang yang log masuk ke akaun anda baru sahaja memuat turun salinan data Akatsuki anda. Kalau itu anda, abaikan sahaja e-mel ini.<br/>Kalau bukan, sila <a href='%s'>set semula kata laluan anda</a>."
+    },
+    "email_changed": {
+      "subject": "Alamat e-mel akaun Akatsuki anda telah ditukar",
+      "body": "Hai <b>%s</b>!<br/><br/>Alamat e-mel akaun Akatsuki anda baru sahaja ditukar, jadi e-mel tentang akaun itu tidak akan dihantar ke sini lagi. Kalau itu anda, abaikan sahaja e-mel ini.<br/>Kalau bukan, mungkin ada orang lain yang tahu kata laluan anda. Sila tulis ke support@akatsuki.gg atau buka tiket di <a href='%s'>server Discord</a> kami dengan segera."
+    }
+  },
+  "nl": {
+    "password_reset": {
+      "subject": "Instructies om je Akatsuki-wachtwoord te herstellen",
+      "body": "Hey <b>%s</b>!<br/><br/>Iemand (<i>we hopen echt dat jij het was</i>) heeft een wachtwoordreset aangevraagd voor je account. Was jij dat, <a href='%s'>klik dan hier</a> om je wachtwoord op Akatsuki te resetten.<br/>Zo niet, dan kun je deze e-mail gewoon negeren."
+    },
+    "data_exported": {
+      "subject": "Er is een kopie van je Akatsuki-gegevens gedownload",
+      "body": "Hey <b>%s</b>!<br/><br/>Iemand die is ingelogd op je account heeft net een kopie van je Akatsuki-gegevens gedownload. Was jij dat, dan kun je deze e-mail negeren.<br/>Zo niet, <a href='%s'>reset dan je wachtwoord</a>."
+    },
+    "email_changed": {
+      "subject": "Het e-mailadres van je Akatsuki-account is veranderd",
+      "body": "Hey <b>%s</b>!<br/><br/>Het e-mailadres van je Akatsuki-account is net veranderd, dus e-mails over je account komen niet meer hier binnen. Was jij dat, dan kun je deze e-mail negeren.<br/>Zo niet, dan kent iemand anders misschien je wachtwoord. Stuur dan meteen een e-mail naar support@akatsuki.gg of open een ticket op onze <a href='%s'>Discord-server</a>."
+    }
+  },
+  "pl": {
+    "password_reset": {
+      "subject": "Jak odzyskać hasło do Akatsuki",
+      "body": "Hej <b>%s</b>!<br/><br/>Ktoś (<i>mamy wielką nadzieję, że to Ty</i>) poprosił o zresetowanie hasła do Twojego konta. Jeśli to Ty, <a href='%s'>kliknij tutaj</a>, aby zresetować hasło na Akatsuki.<br/>Jeśli nie, po prostu zignoruj tę wiadomość."
+    },
+    "data_exported": {
+      "subject": "Pobrano kopię Twoich danych z Akatsuki",
+      "body": "Hej <b>%s</b>!<br/><br/>Ktoś zalogowany na Twoje konto właśnie pobrał kopię Twoich danych z Akatsuki. Jeśli to Ty, zignoruj tę wiadomość.<br/>Jeśli nie, <a href='%s'>zresetuj hasło</a>."
+    },
+    "email_changed": {
+      "subject": "Zmieniono adres e-mail Twojego konta Akatsuki",
+      "body": "Hej <b>%s</b>!<br/><br/>Adres e-mail Twojego konta Akatsuki został właśnie zmieniony, więc wiadomości o koncie nie będą już tu przychodzić. Jeśli to Ty, zignoruj tę wiadomość.<br/>Jeśli nie, ktoś inny może znać Twoje hasło. Jak najszybciej napisz na support@akatsuki.gg lub otwórz zgłoszenie na naszym <a href='%s'>serwerze Discord</a>."
+    }
+  },
+  "pt": {
+    "password_reset": {
+      "subject": "Instruções para recuperar sua senha do Akatsuki",
+      "body": "Oi, <b>%s</b>!<br/><br/>Alguém (<i>e esperamos muito que tenha sido você</i>) pediu para redefinir a senha da sua conta. Se foi você, <a href='%s'>clique aqui</a> para redefinir sua senha no Akatsuki.<br/>Caso contrário, é só ignorar este e-mail."
+    },
+    "data_exported": {
+      "subject": "Uma cópia dos seus dados do Akatsuki foi baixada",
+      "body": "Oi, <b>%s</b>!<br/><br/>Alguém que está conectado à sua conta acabou de baixar uma cópia dos seus dados do Akatsuki. Se foi você, pode ignorar este e-mail.<br/>Caso contrário, <a href='%s'>redefina sua senha</a>."
+    },
+    "email_changed": {
+      "subject": "O endereço de e-mail da sua conta do Akatsuki foi alterado",
+      "body": "Oi, <b>%s</b>!<br/><br/>O endereço de e-mail da sua conta do Akatsuki acabou de ser alterado, então os e-mails sobre ela não chegam mais aqui. Se foi você, pode ignorar este e-mail.<br/>Caso contrário, outra pessoa pode saber sua senha. Escreva para support@akatsuki.gg ou abra um ticket no nosso <a href='%s'>servidor do Discord</a> imediatamente."
+    }
+  },
+  "ro": {
+    "password_reset": {
+      "subject": "Instrucțiuni pentru recuperarea parolei Akatsuki",
+      "body": "Hei, <b>%s</b>!<br/><br/>Cineva (<i>sperăm din suflet că tu</i>) a cerut resetarea parolei contului tău. Dacă ai fost tu, <a href='%s'>apasă aici</a> ca să-ți resetezi parola pe Akatsuki.<br/>Dacă nu, ignoră pur și simplu acest email."
+    },
+    "data_exported": {
+      "subject": "O copie a datelor tale Akatsuki a fost descărcată",
+      "body": "Hei, <b>%s</b>!<br/><br/>Cineva conectat la contul tău tocmai a descărcat o copie a datelor tale Akatsuki. Dacă ai fost tu, poți ignora acest email.<br/>Dacă nu, <a href='%s'>resetează-ți parola</a>."
+    },
+    "email_changed": {
+      "subject": "Adresa de email a contului tău Akatsuki a fost schimbată",
+      "body": "Hei, <b>%s</b>!<br/><br/>Adresa de email a contului tău Akatsuki tocmai a fost schimbată, așa că emailurile despre cont nu mai ajung aici. Dacă ai fost tu, poți ignora acest email.<br/>Dacă nu, s-ar putea ca altcineva să-ți știe parola. Scrie-ne imediat la support@akatsuki.gg sau deschide un tichet pe <a href='%s'>serverul nostru de Discord</a>."
+    }
+  },
+  "ru": {
+    "password_reset": {
+      "subject": "Как восстановить пароль на Akatsuki",
+      "body": "Привет, <b>%s</b>!<br/><br/>Кто-то (<i>очень надеемся, что это ты</i>) запросил сброс пароля для твоего аккаунта. Если это ты, <a href='%s'>нажми сюда</a>, чтобы сбросить пароль на Akatsuki.<br/>Если нет, просто не обращай внимания на это письмо."
+    },
+    "data_exported": {
+      "subject": "Копия твоих данных Akatsuki скачана",
+      "body": "Привет, <b>%s</b>!<br/><br/>Кто-то, у кого есть доступ к твоему аккаунту, только что скачал копию твоих данных Akatsuki. Если это ты, просто не обращай внимания на это письмо.<br/>Если нет, <a href='%s'>сбрось пароль</a>."
+    },
+    "email_changed": {
+      "subject": "Почта твоего аккаунта Akatsuki изменена",
+      "body": "Привет, <b>%s</b>!<br/><br/>Почту твоего аккаунта Akatsuki только что сменили, поэтому письма о нём больше не будут приходить сюда. Если это ты, просто не обращай внимания на это письмо.<br/>Если нет, возможно, кто-то ещё знает твой пароль. Сразу же напиши на support@akatsuki.gg или открой тикет на нашем <a href='%s'>сервере Discord</a>."
+    }
+  },
+  "sv": {
+    "password_reset": {
+      "subject": "Så återställer du ditt lösenord på Akatsuki",
+      "body": "Hej <b>%s</b>!<br/><br/>Någon (<i>som vi verkligen hoppas var du</i>) har begärt en lösenordsåterställning för ditt konto. Om det var du kan du <a href='%s'>klicka här</a> för att återställa ditt lösenord på Akatsuki.<br/>Annars kan du bara ignorera det här mejlet."
+    },
+    "data_exported": {
+      "subject": "En kopia av din Akatsuki-data har laddats ner",
+      "body": "Hej <b>%s</b>!<br/><br/>Någon som är inloggad på ditt konto laddade precis ner en kopia av din Akatsuki-data. Om det var du kan du ignorera det här mejlet.<br/>Annars bör du <a href='%s'>återställa ditt lösenord</a>."
+    },
+    "email_changed": {
+      "subject": "E-postadressen för ditt Akatsuki-konto har ändrats",
+      "body": "Hej <b>%s</b>!<br/><br/>E-postadressen för ditt Akatsuki-konto har precis ändrats, så mejl om kontot kommer inte längre hit. Om det var du som ändrade den kan du ignorera det här mejlet.<br/>Annars kan det vara någon annan som känner till ditt lösenord. Mejla support@akatsuki.gg eller öppna ett ärende på vår <a href='%s'>Discord-server</a> direkt."
+    }
+  },
+  "th": {
+    "password_reset": {
+      "subject": "วิธีกู้คืนรหัสผ่าน Akatsuki",
+      "body": "สวัสดี <b>%s</b>!<br/><br/>มีคน (<i>ซึ่งเราหวังจริงๆ ว่าเป็นคุณ</i>) ขอรีเซ็ตรหัสผ่านบัญชีของคุณ ถ้าเป็นคุณเอง <a href='%s'>กดที่นี่</a>เพื่อรีเซ็ตรหัสผ่านบน Akatsuki ได้เลย<br/>แต่ถ้าไม่ใช่ ก็ปล่อยผ่านอีเมลนี้ไปได้เลย"
+    },
+    "data_exported": {
+      "subject": "มีการดาวน์โหลดสำเนาข้อมูล Akatsuki ของคุณ",
+      "body": "สวัสดี <b>%s</b>!<br/><br/>มีคนที่เข้าสู่ระบบบัญชีของคุณอยู่เพิ่งดาวน์โหลดสำเนาข้อมูล Akatsuki ของคุณไป ถ้าเป็นคุณเอง ไม่ต้องสนใจอีเมลนี้ก็ได้<br/>แต่ถ้าไม่ใช่ ช่วย<a href='%s'>รีเซ็ตรหัสผ่าน</a>ด้วยนะ"
+    },
+    "email_changed": {
+      "subject": "มีการเปลี่ยนอีเมลของบัญชี Akatsuki ของคุณ",
+      "body": "สวัสดี <b>%s</b>!<br/><br/>อีเมลของบัญชี Akatsuki ของคุณเพิ่งถูกเปลี่ยน อีเมลเกี่ยวกับบัญชีนี้จะไม่ส่งมาที่นี่อีก ถ้าเป็นคุณเอง ไม่ต้องสนใจอีเมลนี้ก็ได้<br/>แต่ถ้าไม่ใช่ อาจมีคนอื่นรู้รหัสผ่านของคุณ ส่งอีเมลมาที่ support@akatsuki.gg หรือเปิด ticket ใน<a href='%s'>เซิร์ฟเวอร์ Discord</a> ของเราทันทีเลยนะ"
+    }
+  },
+  "tr": {
+    "password_reset": {
+      "subject": "Akatsuki şifre kurtarma adımları",
+      "body": "Selam <b>%s</b>!<br/><br/>Biri (<i>umarız sensindir</i>) hesabın için şifre sıfırlama isteğinde bulundu. Bunu yapan sensen Akatsuki şifreni sıfırlamak için lütfen <a href='%s'>buraya tıkla</a>.<br/>Sen değilsen bu e-postayı görmezden gel."
+    },
+    "data_exported": {
+      "subject": "Akatsuki verilerinin bir kopyası indirildi",
+      "body": "Selam <b>%s</b>!<br/><br/>Hesabına giriş yapmış biri az önce Akatsuki verilerinin bir kopyasını indirdi. Bunu yapan sensen bu e-postayı görmezden gelebilirsin.<br/>Sen değilsen lütfen <a href='%s'>şifreni sıfırla</a>."
+    },
+    "email_changed": {
+      "subject": "Akatsuki hesabının e-posta adresi değiştirildi",
+      "body": "Selam <b>%s</b>!<br/><br/>Akatsuki hesabının e-posta adresi az önce değiştirildi, bu yüzden hesabınla ilgili e-postalar artık buraya gelmeyecek. Bunu yapan sensen bu e-postayı görmezden gelebilirsin.<br/>Sen değilsen başka biri şifreni biliyor olabilir. Lütfen hemen support@akatsuki.gg adresine yaz veya <a href='%s'>Discord sunucumuzda</a> talep aç."
+    }
+  },
+  "uk": {
+    "password_reset": {
+      "subject": "Як відновити пароль на Akatsuki",
+      "body": "Привіт, <b>%s</b>!<br/><br/>Хтось (<i>дуже сподіваємося, що це ти</i>) попросив скинути пароль до твого акаунта. Якщо це ти, <a href='%s'>натисни тут</a>, щоб скинути свій пароль на Akatsuki.<br/>Якщо ні, просто проігноруй цей лист."
+    },
+    "data_exported": {
+      "subject": "Копію твоїх даних Akatsuki завантажено",
+      "body": "Привіт, <b>%s</b>!<br/><br/>Хтось, хто увійшов у твій акаунт, щойно завантажив копію твоїх даних Akatsuki. Якщо це ти, просто проігноруй цей лист.<br/>Якщо ні, <a href='%s'>скинь свій пароль</a>."
+    },
+    "email_changed": {
+      "subject": "Пошту твого акаунта Akatsuki змінено",
+      "body": "Привіт, <b>%s</b>!<br/><br/>Пошту твого акаунта Akatsuki щойно змінено, тож листи про нього сюди більше не надходитимуть. Якщо це ти, просто проігноруй цей лист.<br/>Якщо ні, можливо, хтось знає твій пароль. Негайно напиши на support@akatsuki.gg або відкрий тікет на нашому <a href='%s'>сервері Discord</a>."
+    }
+  },
+  "vi": {
+    "password_reset": {
+      "subject": "Hướng dẫn khôi phục mật khẩu Akatsuki",
+      "body": "Chào <b>%s</b>!<br/><br/>Ai đó (<i>chúng mình rất mong đó là bạn</i>) đã yêu cầu đặt lại mật khẩu cho tài khoản của bạn. Nếu đó là bạn, hãy <a href='%s'>nhấn vào đây</a> để đặt lại mật khẩu trên Akatsuki.<br/>Nếu không, cứ bỏ qua email này nhé."
+    },
+    "data_exported": {
+      "subject": "Một bản sao dữ liệu Akatsuki của bạn đã được tải về",
+      "body": "Chào <b>%s</b>!<br/><br/>Ai đó đang đăng nhập vào tài khoản của bạn vừa tải về một bản sao dữ liệu Akatsuki của bạn. Nếu đó là bạn, bạn có thể bỏ qua email này.<br/>Nếu không, hãy <a href='%s'>đặt lại mật khẩu</a>."
+    },
+    "email_changed": {
+      "subject": "Địa chỉ email của tài khoản Akatsuki của bạn đã được thay đổi",
+      "body": "Chào <b>%s</b>!<br/><br/>Địa chỉ email của tài khoản Akatsuki của bạn vừa được thay đổi, nên email về tài khoản sẽ không còn gửi tới đây nữa. Nếu đó là bạn, bạn có thể bỏ qua email này.<br/>Nếu không, có thể ai đó đã biết mật khẩu của bạn. Hãy gửi email tới support@akatsuki.gg hoặc mở ticket trong <a href='%s'>máy chủ Discord</a> của chúng mình ngay nhé."
+    }
+  },
+  "zh-TW": {
+    "password_reset": {
+      "subject": "Akatsuki 密碼重設說明",
+      "body": "嗨,<b>%s</b>!<br/><br/>有人(<i>我們真心希望是你</i>)要求重設你帳號的密碼。如果是你本人,請<a href='%s'>點這裡</a>重設你在 Akatsuki 的密碼。<br/>如果不是,直接忽略這封信就好。"
+    },
+    "data_exported": {
+      "subject": "有人下載了你的 Akatsuki 資料",
+      "body": "嗨,<b>%s</b>!<br/><br/>剛剛有人登入你的帳號,並下載了一份你的 Akatsuki 資料。如果是你本人,可以忽略這封信。<br/>如果不是,請<a href='%s'>重設密碼</a>。"
+    },
+    "email_changed": {
+      "subject": "你的 Akatsuki 帳號電子郵件地址已更改",
+      "body": "嗨,<b>%s</b>!<br/><br/>你的 Akatsuki 帳號電子郵件地址剛剛已更改,之後與帳號相關的信件不會再寄到這裡。如果是你本人更改的,可以忽略這封信。<br/>如果不是,可能有人知道了你的密碼。請立刻寄信到 support@akatsuki.gg,或在我們的 <a href='%s'>Discord 伺服器</a>開客服單。"
+    }
+  },
+  "zh": {
+    "password_reset": {
+      "subject": "Akatsuki 密码重置说明",
+      "body": "嗨,<b>%s</b>!<br/><br/>有人(<i>我们真心希望是你本人</i>)申请重置你账号的密码。如果是你,请<a href='%s'>点击这里</a>重置你在 Akatsuki 的密码。<br/>否则,直接忽略这封邮件就好。"
+    },
+    "data_exported": {
+      "subject": "有人下载了你的 Akatsuki 数据副本",
+      "body": "嗨,<b>%s</b>!<br/><br/>刚刚有人在登录你账号的状态下,下载了一份你的 Akatsuki 数据副本。如果是你本人操作,可以忽略这封邮件。<br/>否则,请<a href='%s'>重置你的密码</a>。"
+    },
+    "email_changed": {
+      "subject": "你的 Akatsuki 账号邮箱地址已更改",
+      "body": "嗨,<b>%s</b>!<br/><br/>你的 Akatsuki 账号邮箱地址刚刚被更改,之后与账号有关的邮件不会再发到这里。如果是你本人操作,可以忽略这封邮件。<br/>否则,可能有其他人知道了你的密码。请立即发邮件到 support@akatsuki.gg,或在我们的 <a href='%s'>Discord 服务器</a>中提交工单。"
+    }
+  }
+}

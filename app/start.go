@@ -65,6 +65,24 @@ func Start(dbO *sqlx.DB) *fhr.Router {
 
 		r.POSTMethod("/api/v1/tokens/self/delete", v1.TokenSelfDeletePOST)
 
+		// What the website needs
+		r.Method("/api/v1/website", v1.WebsiteGET)
+		r.Method("/api/v1/homepage", v1.HomepageGET)
+		r.Method("/api/v1/homepage/activity", v1.HomepageActivityGET)
+		r.Method("/api/v1/beatmapset", v1.BeatmapsetGET)
+		r.POSTMethod("/api/v1/userpage/preview", v1.UserpagePreviewPOST)
+
+		// Accounts
+		r.Method("/api/v1/session", v1.SessionGET)
+		r.POSTMethod("/api/v1/session", v1.SessionPOST)
+		r.POSTMethod("/api/v1/session/delete", v1.SessionDeletePOST)
+		r.Method("/api/v1/registration", v1.RegistrationGET)
+		r.POSTMethod("/api/v1/registration", v1.RegistrationPOST)
+		r.Method("/api/v1/registration/verification", v1.RegistrationVerificationGET)
+		r.Method("/api/v1/password-recovery", v1.PasswordRecoveryGET)
+		r.POSTMethod("/api/v1/password-recovery", v1.PasswordRecoveryPOST)
+		r.POSTMethod("/api/v1/password-recovery/finish", v1.PasswordRecoveryFinishPOST)
+
 		// Auth-free API endpoints (public data)
 		r.Method("/api/v1/ping", v1.PingGET)
 		r.Method("/api/v1/surprise_me", v1.SurpriseMeGET)
@@ -116,6 +134,8 @@ func Start(dbO *sqlx.DB) *fhr.Router {
 		r.Method("/api/v1/users/self/donor_info", v1.UsersSelfDonorInfoGET, common.PrivilegeReadConfidential)
 		r.Method("/api/v1/users/self/favourite_mode", v1.UsersSelfFavouriteModeGET, common.PrivilegeReadConfidential)
 		r.Method("/api/v1/users/self/settings", v1.UsersSelfSettingsGET, common.PrivilegeReadConfidential)
+		r.Method("/api/v1/users/self/connections", v1.UsersSelfConnectionsGET, common.PrivilegeReadConfidential)
+		r.Method("/api/v1/clans/self", v1.ClansSelfGET, common.PrivilegeReadConfidential)
 
 		// Write privilege required
 		r.POSTMethod("/api/v1/friends/add", v1.FriendsAddPOST, common.PrivilegeWrite)
@@ -125,7 +145,18 @@ func Start(dbO *sqlx.DB) *fhr.Router {
 		r.POSTMethod("/api/v1/users/self/connections/unlink-discord", v1.DiscordUnlinkPOST, common.PrivilegeWrite)
 		r.POSTMethod("/api/v1/users/self/connections/unlink-twitch", v1.TwitchUnlinkPOST, common.PrivilegeWrite)
 		r.POSTMethod("/api/v1/users/self/connections/unlink-osu", v1.OfficialOsuUnlinkPOST, common.PrivilegeWrite)
+		r.Method("/api/v1/discord/link", v1.DiscordLinkGET, common.PrivilegeWrite)
+		r.Method("/api/v1/twitch/link", v1.TwitchLinkGET, common.PrivilegeWrite)
+		r.Method("/api/v1/osu/link", v1.OfficialOsuLinkGET, common.PrivilegeWrite)
 		r.POSTMethod("/api/v1/users/self/settings", v1.UsersSelfSettingsPOST, common.PrivilegeWrite)
+		r.POSTMethod("/api/v1/users/self/credentials", v1.UsersSelfCredentialsPOST, common.PrivilegeWrite)
+		r.POSTMethod("/api/v1/users/self/username", v1.UsersSelfUsernamePOST, common.PrivilegeWrite)
+		r.POSTMethod("/api/v1/users/self/irc-token", v1.UsersSelfIRCTokenPOST, common.PrivilegeWrite)
+		r.POSTMethod("/api/v1/users/self/data", v1.UsersSelfDataPOST, common.PrivilegeWrite)
+		r.UploadMethod("/api/v1/users/self/avatar", v1.UsersSelfAvatarPOST, common.PrivilegeWrite)
+		r.POSTMethod("/api/v1/users/self/background", v1.UsersSelfBackgroundPOST, common.PrivilegeWrite)
+		r.UploadMethod("/api/v1/users/self/background/image", v1.UsersSelfBackgroundImagePOST, common.PrivilegeWrite)
+		r.POSTMethod("/api/v1/clans/create", v1.ClanCreatePOST, common.PrivilegeWrite)
 		r.POSTMethod("/api/v1/users/self/userpage", v1.UserSelfUserpagePOST, common.PrivilegeWrite)
 		r.POSTMethod("/api/v1/clans/join", v1.ClanJoinPOST, common.PrivilegeWrite)
 		r.POSTMethod("/api/v1/clans/invite", v1.ClanGenerateInvitePOST, common.PrivilegeWrite)

@@ -58,6 +58,24 @@ type Settings struct {
 	OSU_OAUTH_CLIENT_ID     string
 	OSU_OAUTH_CLIENT_SECRET string
 	OSU_OAUTH_REDIRECT_URI  string
+
+	// WEBSITE_URL is where people use the website, without a slash at the end.
+	WEBSITE_URL string
+
+	BEATMAPS_SERVICE_BASE_URL string
+	IP_LOOKUP_URL             string
+
+	RECAPTCHA_SECRET_KEY string
+
+	MAILGUN_DOMAIN  string
+	MAILGUN_API_KEY string
+	MAILGUN_FROM    string
+
+	AWS_REGION            string
+	AWS_ACCESS_KEY_ID     string
+	AWS_SECRET_ACCESS_KEY string
+	AWS_ENDPOINT_URL      string
+	AWS_BUCKET_NAME       string
 }
 
 var settings = Settings{}
@@ -97,6 +115,23 @@ func LoadSettings() Settings {
 	settings.OSU_OAUTH_CLIENT_ID = getEnv("OSU_OAUTH_CLIENT_ID")
 	settings.OSU_OAUTH_CLIENT_SECRET = getEnv("OSU_OAUTH_CLIENT_SECRET")
 	settings.OSU_OAUTH_REDIRECT_URI = getEnv("OSU_OAUTH_REDIRECT_URI")
+
+	settings.WEBSITE_URL = getEnv("WEBSITE_URL")
+
+	settings.BEATMAPS_SERVICE_BASE_URL = getEnv("BEATMAPS_SERVICE_BASE_URL")
+	settings.IP_LOOKUP_URL = getEnv("IP_LOOKUP_URL")
+
+	settings.RECAPTCHA_SECRET_KEY = getEnv("RECAPTCHA_SECRET_KEY")
+
+	settings.MAILGUN_DOMAIN = getEnv("MAILGUN_DOMAIN")
+	settings.MAILGUN_API_KEY = getEnv("MAILGUN_API_KEY")
+	settings.MAILGUN_FROM = getEnv("MAILGUN_FROM")
+
+	settings.AWS_REGION = getEnv("AWS_REGION")
+	settings.AWS_ACCESS_KEY_ID = getEnv("AWS_ACCESS_KEY_ID")
+	settings.AWS_SECRET_ACCESS_KEY = getEnv("AWS_SECRET_ACCESS_KEY")
+	settings.AWS_ENDPOINT_URL = getEnv("AWS_ENDPOINT_URL")
+	settings.AWS_BUCKET_NAME = getEnv("AWS_BUCKET_NAME")
 
 	return settings
 }

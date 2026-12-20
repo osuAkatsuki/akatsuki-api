@@ -23,6 +23,9 @@ func (r router) Method(path string, f func(md common.MethodData) common.CodeMess
 func (r router) POSTMethod(path string, f func(md common.MethodData) common.CodeMessager, privilegesNeeded ...int) {
 	r.r.POST(path, wrap(Method(f, privilegesNeeded...)))
 }
+func (r router) UploadMethod(path string, f func(md common.MethodData) common.CodeMessager, privilegesNeeded ...int) {
+	r.r.POST(path, wrap(UploadMethod(f, privilegesNeeded...)))
+}
 func (r router) Peppy(path string, a func(c *fasthttp.RequestCtx, db *sqlx.DB)) {
 	r.r.GET(path, wrap(PeppyMethod(a)))
 }
@@ -96,7 +99,8 @@ func wrap(handle fasthttp.RequestHandler) fasthttp.RequestHandler {
 				color = colorError
 			}
 
-			if bytes.Contains(c.Request.Header.Peek("Accept-Encoding"), s2b("gzip")) {
+			// Streams are files, which are big and already compressed.
+			if !c.Response.IsBodyStream() && bytes.Contains(c.Request.Header.Peek("Accept-Encoding"), s2b("gzip")) {
 				c.Response.Header.Add("Content-Encoding", "gzip")
 				c.Response.Header.Add("Vary", "Accept-Encoding")
 				b := c.Response.Body()

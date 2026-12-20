@@ -262,6 +262,7 @@ type userFullResponse struct {
 	TBadges       []TsingleBadge        `json:"tbadges"`
 	CustomBadge   *singleBadge          `json:"custom_badge"`
 	SilenceInfo   silenceInfo           `json:"silence_info"`
+	Background    *profileBackground    `json:"background"`
 	CMNotes       *string               `json:"cm_notes,omitempty"`
 	BanDate       *common.UnixTimestamp `json:"ban_date,omitempty"`
 	Email         string                `json:"email,omitempty"`
@@ -317,6 +318,15 @@ func UserFullGET(md common.MethodData) common.CodeMessager {
 	}
 
 	r.userData = userDB.toUserData(eligibleTitles)
+
+	var background profileBackground
+	err = md.DB.Get(&background, "SELECT type, value, time FROM profile_backgrounds WHERE uid = ?", userDB.ID)
+	if err == nil {
+		r.Background = &background
+	} else if err != sql.ErrNoRows {
+		md.Err(err)
+		return Err500
+	}
 
 	// Scan stats into response for all gamemodes, across vn/rx/ap
 	query := `

@@ -37,6 +37,7 @@ LIMIT 1`,
 		// all privileges, they'll get removed by canOnly anyway.
 		tokenPrivsRaw = (common.PrivilegeBeatmap << 1) - 1
 	}
+	t.IsSession = priv8
 	t.UserPrivileges = common.UserPrivileges(userPrivsRaw)
 	t.TokenPrivileges = common.Privileges(tokenPrivsRaw).CanOnly(t.UserPrivileges)
 	switch {

@@ -16,15 +16,43 @@ import (
 // Method wraps an API method to a HandlerFunc.
 func Method(f func(md common.MethodData) common.CodeMessager, privilegesNeeded ...int) fasthttp.RequestHandler {
 	return func(c *fasthttp.RequestCtx) {
-		initialCaretaker(c, f, privilegesNeeded...)
+		initialCaretaker(c, isJSON, f, privilegesNeeded...)
 	}
 }
 
-func initialCaretaker(c *fasthttp.RequestCtx, f func(md common.MethodData) common.CodeMessager, privilegesNeeded ...int) {
+// SessionMethod is a Method for players who are logged in on the website. Programs that they gave a token
+// can't use it, because it could take over the account.
+func SessionMethod(f func(md common.MethodData) common.CodeMessager) fasthttp.RequestHandler {
+	return func(c *fasthttp.RequestCtx) {
+		initialCaretaker(c, isJSON, onlySessions(f))
+	}
+}
+
+// UploadMethod is a SessionMethod whose request body is an image instead of JSON.
+func UploadMethod(f func(md common.MethodData) common.CodeMessager) fasthttp.RequestHandler {
+	return func(c *fasthttp.RequestCtx) {
+		initialCaretaker(c, isImage, onlySessions(f))
+	}
+}
+
+func onlySessions(f func(md common.MethodData) common.CodeMessager) func(md common.MethodData) common.CodeMessager {
+	return func(md common.MethodData) common.CodeMessager {
+		if !md.User.IsSession {
+			return common.Refuse(fasthttp.StatusUnauthorized, "not_logged_in", "You need to be logged in on the website.")
+		}
+		return f(md)
+	}
+}
+
+// Browsers only send these types to another website after asking it, unlike those of plain forms.
+func isJSON(mediaType string) bool  { return mediaType == "application/json" }
+func isImage(mediaType string) bool { return strings.HasPrefix(mediaType, "image/") }
+
+func initialCaretaker(c *fasthttp.RequestCtx, accepts func(mediaType string) bool, f func(md common.MethodData) common.CodeMessager, privilegesNeeded ...int) {
 	c.Response.Header.Set("X-Content-Type-Options", "nosniff")
 	c.Response.Header.Set("X-Frame-Options", "DENY")
 	if c.IsPost() {
-		if code, message := validateWriteRequest(c, common.GetSettings().APP_DOMAIN); code != 0 {
+		if code, message := validateWriteRequest(c, common.GetSettings().APP_DOMAIN, accepts); code != 0 {
 			c.SetStatusCode(code)
 			mkjson(c, common.SimpleResponse(code, message))
 			return
@@ -92,23 +120,35 @@ func initialCaretaker(c *fasthttp.RequestCtx, f func(md common.MethodData) commo
 	resp := f(md)
 	c.SetStatusCode(resp.GetCode())
 
+	if file, ok := resp.(common.File); ok {
+		sendFile(c, file)
+		return
+	}
+
 	mkjson(c, resp)
 }
 
-func validateWriteRequest(c *fasthttp.RequestCtx, domain string) (int, string) {
+func validateWriteRequest(c *fasthttp.RequestCtx, domain string, accepts func(mediaType string) bool) (int, string) {
 	// Non-browser clients omit Origin. Browsers include it on cross-origin POSTs.
 	if origin := string(c.Request.Header.Peek("Origin")); origin != "" {
-		if domain == "" || (origin != "https://"+domain && origin != "https://next."+domain) {
+		if domain == "" || (origin != "https://"+domain && origin != "https://next."+domain && origin != common.GetSettings().WEBSITE_URL) {
 			return fasthttp.StatusForbidden, "Origin is not allowed."
 		}
 	}
 	if len(c.PostBody()) != 0 {
 		mediaType, _, err := mime.ParseMediaType(string(c.Request.Header.ContentType()))
-		if err != nil || mediaType != "application/json" {
-			return fasthttp.StatusUnsupportedMediaType, "Expected application/json."
+		if err != nil || !accepts(mediaType) {
+			return fasthttp.StatusUnsupportedMediaType, "This type of content isn't accepted here."
 		}
 	}
 	return 0, ""
+}
+
+func sendFile(c *fasthttp.RequestCtx, file common.File) {
+	c.Response.Header.SetContentType(file.ContentType)
+	c.Response.Header.Set("Cache-Control", "no-store")
+	c.Response.Header.Set("Content-Disposition", mime.FormatMediaType("attachment", map[string]string{"filename": file.Name}))
+	c.SetBodyStream(file.Content, file.Size)
 }
 
 func mkjson(c *fasthttp.RequestCtx, data interface{}) {

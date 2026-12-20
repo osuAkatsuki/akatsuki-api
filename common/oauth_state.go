@@ -22,6 +22,22 @@ var (
 	ErrExpiredOAuthState = errors.New("expired oauth state")
 )
 
+// NewOAuthState returns a signed text that the other website sends back, so that nobody can link their
+// account there to somebody else's here.
+func NewOAuthState(provider string, userID int, secret string, expiresAt time.Time) (string, error) {
+	payload, err := json.Marshal(OAuthState{
+		Provider:  provider,
+		UserID:    userID,
+		ExpiresAt: expiresAt.Unix(),
+		Nonce:     RandomString(32),
+	})
+	if err != nil {
+		return "", err
+	}
+	signed := "v1." + base64.RawURLEncoding.EncodeToString(payload)
+	return signed + "." + base64.RawURLEncoding.EncodeToString(signOAuthState(signed, secret)), nil
+}
+
 func ValidateOAuthState(
 	rawState string,
 	expectedProvider string,

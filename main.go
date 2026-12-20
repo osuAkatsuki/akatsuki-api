@@ -47,7 +47,12 @@ func main() {
 
 	engine := app.Start(db)
 
-	err = fasthttp.ListenAndServe(fmt.Sprintf(":%d", settings.APP_PORT), engine.Handler)
+	server := fasthttp.Server{
+		Handler:        engine.Handler,
+		HeaderReceived: app.RequestLimits,
+		ErrorHandler:   app.HandleBadRequest,
+	}
+	err = server.ListenAndServe(fmt.Sprintf(":%d", settings.APP_PORT))
 	if err != nil {
 		slog.Error("Unable to start server", "error", err.Error())
 	}

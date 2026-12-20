@@ -9,6 +9,8 @@ type Token struct {
 	UserID          int
 	TokenPrivileges Privileges
 	UserPrivileges  UserPrivileges
+	// IsSession is true if the player logged in on the website. Other tokens are for programs.
+	IsSession bool
 }
 
 // OnlyUserPublic returns a string containing "(user.privileges & 1 = 1 OR users.id = <userID>)"

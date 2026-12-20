@@ -27,7 +27,7 @@ func TestWriteRequestPolicy(t *testing.T) {
 			ctx.Request.Header.Set("Origin", tt.origin)
 			ctx.Request.Header.SetContentType(tt.contentType)
 			ctx.Request.SetBodyString(tt.body)
-			if got, _ := validateWriteRequest(&ctx, "akatsuki.gg"); got != tt.want {
+			if got, _ := validateWriteRequest(&ctx, "akatsuki.gg", isJSON); got != tt.want {
 				t.Fatalf("got status %d, want %d", got, tt.want)
 			}
 		})

@@ -72,7 +72,7 @@ func UsersSelfSettingsPOST(md common.MethodData) common.CodeMessager {
 
 	// input sanitisation
 	if md.User.UserPrivileges&common.UserPrivilegeDonor > 0 {
-		d.CustomBadge.Name = common.SanitiseString(d.CustomBadge.Name)
+		d.CustomBadge.Name = common.WithoutOldDomain(common.SanitiseString(d.CustomBadge.Name))
 		// d.CustomBadge.Icon = sanitiseIconName(d.CustomBadge.Icon)
 	} else {
 		d.CustomBadge.singleBadge = singleBadge{}

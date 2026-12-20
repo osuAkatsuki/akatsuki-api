@@ -571,7 +571,7 @@ func UserSelfUserpagePOST(md common.MethodData) common.CodeMessager {
 	if len(*d.Data) > 65535 {
 		return common.SimpleResponse(400, "Userpage content is too long, maximum is 65535 characters")
 	}
-	cont := common.SanitiseString(*d.Data)
+	cont := common.WithoutOldDomain(common.SanitiseString(*d.Data))
 	res, err := md.DB.Exec("UPDATE users SET userpage_content = ? WHERE id = ? AND userpage_allowed = 1", cont, md.ID())
 	if err != nil {
 		md.Err(err)

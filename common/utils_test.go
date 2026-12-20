@@ -11,6 +11,7 @@ func TestSafeUsername(t *testing.T) {
 		{"noChange", "no_change", "no_change"},
 		{"toLower", "Change_Me", "change_me"},
 		{"complete", "La_M a m m a_putt na", "la_m_a_m_m_a_putt_na"},
+		{"other letters", "日本 é", "??_?"},
 	}
 	for _, tt := range tests {
 		if got := SafeUsername(tt.arg); got != tt.want {

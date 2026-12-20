@@ -1,5 +1,4 @@
-FROM golang:1.20
-
+FROM golang:1.27
 
 WORKDIR /srv/root
 
@@ -10,8 +9,7 @@ COPY . /srv/root
 
 RUN go build
 
-# The golang:1.20 base image no longer receives updates, so install current CA certificates
-RUN apt update && apt install -y python3-pip ca-certificates
+RUN apt update && apt install -y python3-pip
 RUN pip install --break-system-packages git+https://github.com/osuAkatsuki/akatsuki-cli
 
 EXPOSE 80

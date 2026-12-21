@@ -66,6 +66,7 @@ var tables = []table{
 			dan_clears.created_at AS received_at
 		FROM dan_clears
 		JOIN dans ON dans.id = dan_clears.dan_id
+		JOIN scores ON scores.id = dan_clears.score_id
 		WHERE dan_clears.user_id = :user_id
 		UNION ALL
 		SELECT dans.ladder, dans.name, NULL AS score_id, TRUE AS granted_by_staff,

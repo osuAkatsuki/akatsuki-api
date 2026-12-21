@@ -24,8 +24,9 @@ type pinResponse struct {
 	ScoreId string `json:"score_id"`
 }
 
-// UserScoresBestGET retrieves the best scores of an user, sorted by PP if
-// mode is standard and sorted by ranked score otherwise.
+// UserScoresBestGET retrieves a user's best scores on ranked and approved
+// beatmaps, by pp. Ties go to the newer score, so that the order comes from
+// the (userid, play_mode, completed, pp) index instead of a sort of every score.
 func UserScoresBestGET(md common.MethodData) common.CodeMessager {
 	cm, wc, param := whereClauseUser(md, "users")
 	if cm != nil {
@@ -56,7 +57,7 @@ func UserScoresBestGET(md common.MethodData) common.CodeMessager {
 		AND %s
 		AND %s
 		AND play_mode = ?
-		ORDER BY scores.pp DESC, scores.score DESC %s`,
+		ORDER BY scores.pp DESC, scores.id DESC %s`,
 		wc, md.User.OnlyUserPublic(true), common.Paginate(md.Query("p"), md.Query("l"), 100))
 
 	if rx == 1 {

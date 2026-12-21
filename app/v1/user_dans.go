@@ -8,7 +8,9 @@ import (
 
 type userDan struct {
 	Ladder string `json:"ladder"`
-	Name   string `json:"name"`
+	// Level counts from the easiest dan of the ladder, which is 1.
+	Level int    `json:"level"`
+	Name  string `json:"name"`
 	// Symbol is what a dan beyond the numbered ones is known by, such as a Greek letter.
 	Symbol *string `json:"symbol"`
 	// Granted says whether staff gave it to the player, who proved it elsewhere.
@@ -43,9 +45,9 @@ func UserDansGET(md common.MethodData) common.CodeMessager {
 	// A clear counts for as long as its score exists. A dan that was both earned
 	// and granted is shown as earned.
 	err = md.DB.Select(&resp.Dans, `
-		SELECT ladder, name, symbol, granted
+		SELECT ladder, level, name, symbol, granted
 		FROM (
-			SELECT dans.ladder, dans.name, dans.symbol, owned.granted,
+			SELECT dans.ladder, dans.level, dans.name, dans.symbol, owned.granted,
 				ROW_NUMBER() OVER (
 					PARTITION BY dans.ladder
 					ORDER BY dans.level DESC, owned.granted

@@ -256,19 +256,22 @@ type userStats struct {
 type userFullResponse struct {
 	common.ResponseBase
 	userData
-	Stats         [3]userStats          `json:"stats"`
-	PlayStyle     int                   `json:"play_style"`
-	FavouriteMode int                   `json:"favourite_mode"`
-	Badges        []singleBadge         `json:"badges"`
-	Clan          Clan                  `json:"clan"`
-	Followers     int                   `json:"followers"`
-	TBadges       []TsingleBadge        `json:"tbadges"`
-	CustomBadge   *singleBadge          `json:"custom_badge"`
-	SilenceInfo   silenceInfo           `json:"silence_info"`
-	Background    *profileBackground    `json:"background"`
-	CMNotes       *string               `json:"cm_notes,omitempty"`
-	BanDate       *common.UnixTimestamp `json:"ban_date,omitempty"`
-	Email         string                `json:"email,omitempty"`
+	Stats         [3]userStats       `json:"stats"`
+	PlayStyle     int                `json:"play_style"`
+	FavouriteMode int                `json:"favourite_mode"`
+	Badges        []singleBadge      `json:"badges"`
+	Clan          Clan               `json:"clan"`
+	Followers     int                `json:"followers"`
+	TBadges       []TsingleBadge     `json:"tbadges"`
+	CustomBadge   *singleBadge       `json:"custom_badge"`
+	SilenceInfo   silenceInfo        `json:"silence_info"`
+	Background    *profileBackground `json:"background"`
+	// AccentColour and AkatsukiPlusMonths, which is how many were bought in total, are only there with Akatsuki+.
+	AccentColour       string                `json:"accent_colour"`
+	AkatsukiPlusMonths int                   `json:"akatsuki_plus_months"`
+	CMNotes            *string               `json:"cm_notes,omitempty"`
+	BanDate            *common.UnixTimestamp `json:"ban_date,omitempty"`
+	Email              string                `json:"email,omitempty"`
 }
 type silenceInfo struct {
 	Reason string               `json:"reason"`
@@ -296,7 +299,8 @@ func UserFullGET(md common.MethodData) common.CodeMessager {
 			id, username, register_datetime, privileges, latest_activity,
 			username_aka, country, play_style, favourite_mode, custom_badge_icon,
 			custom_badge_name, can_custom_badge, show_custom_badge, silence_reason,
-			silence_end, notes, ban_datetime, email, clan_id, user_title
+			silence_end, notes, ban_datetime, email, clan_id, user_title,
+			accent_colour, akatsuki_plus_months
 		FROM users
 		WHERE `+whereClause+` AND `+md.User.OnlyUserPublic(true),
 		userIdParam,
@@ -305,6 +309,7 @@ func UserFullGET(md common.MethodData) common.CodeMessager {
 		&userDB.UsernameAKA, &userDB.Country, &r.PlayStyle, &r.FavouriteMode, &b.Icon,
 		&b.Name, &can, &show, &r.SilenceInfo.Reason,
 		&r.SilenceInfo.End, &r.CMNotes, &r.BanDate, &r.Email, &r.Clan.ID, &userDB.UserTitle,
+		&r.AccentColour, &r.AkatsukiPlusMonths,
 	)
 	switch {
 	case err == sql.ErrNoRows:
@@ -321,6 +326,9 @@ func UserFullGET(md common.MethodData) common.CodeMessager {
 	}
 
 	r.userData = userDB.toUserData(eligibleTitles)
+	if common.UserPrivileges(userDB.Privileges)&common.UserPrivilegePremium == 0 {
+		r.AccentColour, r.AkatsukiPlusMonths = "", 0
+	}
 
 	var background profileBackground
 	err = md.DB.Get(&background, "SELECT type, value, time FROM profile_backgrounds WHERE uid = ?", userDB.ID)

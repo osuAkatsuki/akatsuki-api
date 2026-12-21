@@ -271,6 +271,8 @@ type profileBackground struct {
 
 var colourRegex = regexp.MustCompile("^#([a-f0-9]{6}|[a-f0-9]{3})$")
 
+var errWrongColour = common.Refuse(422, "wrong_colour", "The colour is invalid.")
+
 var errNotSupporter = common.Refuse(403, "supporters_only", "Only supporters can do this.")
 
 // UsersSelfBackgroundPOST sets the background of the player's profile to a colour, or removes it.
@@ -290,7 +292,7 @@ func UsersSelfBackgroundPOST(md common.MethodData) common.CodeMessager {
 	}
 	colour := strings.ToLower(request.Colour)
 	if !colourRegex.MatchString(colour) {
-		return common.Refuse(422, "wrong_colour", "The colour is invalid.")
+		return errWrongColour
 	}
 	return saveBackground(md, backgroundColour, colour)
 }

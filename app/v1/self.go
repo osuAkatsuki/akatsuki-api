@@ -2,6 +2,7 @@ package v1
 
 import (
 	"database/sql"
+	"strings"
 
 	"github.com/osuAkatsuki/akatsuki-api/common"
 )
@@ -62,7 +63,9 @@ type userSettingsData struct {
 	PlayStyle             *int  `json:"play_style"`
 	VanillaPPLeaderboards *bool `json:"vanilla_pp_leaderboards"`
 	LeaderboardSize       *int  `json:"leaderboard_size"`
-	UserTitle             *string `json:"user_title"`
+	// AccentColour is empty without one. It's kept, but not shown to others, while the player has no Akatsuki+.
+	AccentColour *string `json:"accent_colour"`
+	UserTitle    *string `json:"user_title"`
 }
 
 // UsersSelfSettingsPOST allows to modify information about the current user.
@@ -79,6 +82,17 @@ func UsersSelfSettingsPOST(md common.MethodData) common.CodeMessager {
 		d.CustomBadge.Show = nil
 	}
 	d.FavouriteMode = intPtrIn(0, d.FavouriteMode, 3)
+
+	if d.AccentColour != nil && *d.AccentColour != "" {
+		if md.User.UserPrivileges&common.UserPrivilegePremium == 0 {
+			return errNotSupporter
+		}
+		colour := strings.ToLower(*d.AccentColour)
+		if !colourRegex.MatchString(colour) {
+			return errWrongColour
+		}
+		d.AccentColour = &colour
+	}
 
 	// Validate user title if provided
 	if d.UserTitle != nil && *d.UserTitle == "" {
@@ -126,6 +140,7 @@ func UsersSelfSettingsPOST(md common.MethodData) common.CodeMessager {
 		Add("play_style", d.PlayStyle).
 		Add("vanilla_pp_leaderboards", d.VanillaPPLeaderboards).
 		Add("leaderboard_size", d.LeaderboardSize).
+		Add("accent_colour", d.AccentColour).
 		Add("user_title", d.UserTitle)
 	_, err := md.DB.Exec("UPDATE users SET "+q.Fields()+" WHERE id = ?", append(q.Parameters, md.ID())...)
 	if err != nil {
@@ -147,11 +162,11 @@ type userTitleResponse struct {
 
 type userSettingsResponse struct {
 	common.ResponseBase
-	ID             int                `json:"id"`
-	Username       string             `json:"username"`
-	Email          string             `json:"email"`
-	UserTitle      userTitleResponse  `json:"user_title"`
-	EligibleTitles []eligibleTitle    `json:"eligible_titles"`
+	ID             int               `json:"id"`
+	Username       string            `json:"username"`
+	Email          string            `json:"email"`
+	UserTitle      userTitleResponse `json:"user_title"`
+	EligibleTitles []eligibleTitle   `json:"eligible_titles"`
 	userSettingsData
 }
 
@@ -308,8 +323,8 @@ SELECT
 	show_custom_badge, custom_badge_icon,
 	custom_badge_name, can_custom_badge,
 	play_style, vanilla_pp_leaderboards,
-	leaderboard_size, privileges,
-	user_title
+	leaderboard_size, accent_colour,
+	privileges, user_title
 FROM users
 WHERE id = ?`, md.ID()).Scan(
 		&r.ID, &r.Username,
@@ -317,8 +332,8 @@ WHERE id = ?`, md.ID()).Scan(
 		&r.CustomBadge.Show, &r.CustomBadge.Icon,
 		&r.CustomBadge.Name, &ccb,
 		&r.PlayStyle, &r.VanillaPPLeaderboards,
-		&r.LeaderboardSize, &privileges,
-		&userTitleID,
+		&r.LeaderboardSize, &r.AccentColour,
+		&privileges, &userTitleID,
 	)
 	if err != nil {
 		md.Err(err)

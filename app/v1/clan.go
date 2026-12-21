@@ -453,11 +453,10 @@ func ClanSettingsPOST(md common.MethodData) common.CodeMessager {
 		return common.Refuse(403, "tag_taken", "Another Clan has already taken this Tag")
 	}
 
-	const subscriber = common.UserPrivilegeDonor | common.UserPrivilegePremium
-	if u.Background != "" && md.User.UserPrivileges&subscriber != subscriber {
+	if u.Background != "" && md.User.UserPrivileges&clanBackgroundPrivileges != clanBackgroundPrivileges {
 		return common.SimpleResponse(403, "An active subscription is required to set a clan background.")
 	}
-	if md.User.UserPrivileges&subscriber == subscriber {
+	if md.User.UserPrivileges&clanBackgroundPrivileges == clanBackgroundPrivileges {
 		_, err = md.DB.Exec("UPDATE clans SET name = ?, tag = ?, description = ?, background = ?, status = ? WHERE id = ?", u.Name, u.Tag, u.Description, u.Background, u.Status, c.ID)
 	} else {
 		_, err = md.DB.Exec("UPDATE clans SET name = ?, tag = ?, description = ?, status = ? WHERE id = ?", u.Name, u.Tag, u.Description, u.Status, c.ID)
@@ -579,7 +578,8 @@ func ClanKickPOST(md common.MethodData) common.CodeMessager {
 func ClanMembersGET(md common.MethodData) common.CodeMessager {
 	type clanMembersData struct {
 		Clan
-		Members []userData `json:"members"`
+		Background string     `json:"background"`
+		Members    []userData `json:"members"`
 	}
 	cmd := clanMembersData{}
 	var err error
@@ -594,6 +594,12 @@ func ClanMembersGET(md common.MethodData) common.CodeMessager {
 		if err == sql.ErrNoRows {
 			return errClanNotFound
 		}
+		md.Err(err)
+		return Err500
+	}
+
+	cmd.Background, err = shownClanBackground(md, cmd.Clan)
+	if err != nil {
 		md.Err(err)
 		return Err500
 	}
@@ -648,6 +654,25 @@ func ClanMembersGET(md common.MethodData) common.CodeMessager {
 	}{Clan: cmd}
 	res.ResponseBase.Code = 200
 	return res
+}
+
+// clanBackgroundPrivileges is what a clan's owner needs for its background: Akatsuki+.
+const clanBackgroundPrivileges = common.UserPrivilegeDonor | common.UserPrivilegePremium
+
+// shownClanBackground returns the address of the picture that a clan's owner chose, or nothing if there is none or the
+// owner doesn't have Akatsuki+ anymore. It's still saved then, and comes back with the next subscription.
+func shownClanBackground(md common.MethodData, clan Clan) (string, error) {
+	var background string
+	err := md.DB.QueryRow(`
+		SELECT clans.background FROM clans
+		INNER JOIN users ON users.id = clans.owner
+		WHERE clans.id = ? AND users.privileges & ? = ?`,
+		clan.ID, uint64(clanBackgroundPrivileges), uint64(clanBackgroundPrivileges)).Scan(&background)
+	if err == sql.ErrNoRows {
+		return "", nil
+	}
+	// The column's default is a space.
+	return strings.TrimSpace(background), err
 }
 
 func getClan(id int, md common.MethodData) (Clan, error) {

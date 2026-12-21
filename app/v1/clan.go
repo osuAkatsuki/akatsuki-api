@@ -442,9 +442,12 @@ func ClanSettingsPOST(md common.MethodData) common.CodeMessager {
 		return common.Refuse(403, "name_taken", "Another clan has already taken this name")
 	}
 
-	tagRunes := []rune(u.Tag)
-	if len(tagRunes) > 8 || len(tagRunes) < 1 {
-		return common.Refuse(400, "tag_invalid", "The given tag is too short or too long")
+	if u.Status < ClanClosed || u.Status > ClanRequestsOpen {
+		return common.Refuse(400, "status_invalid", "Choose who may join your clan.")
+	}
+
+	if !mayChangeTag(c.Tag, u.Tag) {
+		return common.Refuse(400, "tag_invalid", "Your clan's tag must have 1–8 letters, numbers, spaces, or any of _[]-.")
 	} else if md.DB.QueryRow("SELECT 1 FROM clans WHERE tag = ? AND id != ?", u.Tag, c.ID).Scan(new(int)) != sql.ErrNoRows {
 		return common.Refuse(403, "tag_taken", "Another Clan has already taken this Tag")
 	}
@@ -661,4 +664,10 @@ func getClanByName(name string, md common.MethodData) (Clan, error) {
 	err := md.DB.QueryRow("SELECT id, name, description, tag, icon, owner, status FROM clans WHERE name = ?", name).Scan(&c.ID, &c.Name, &c.Description, &c.Tag, &c.Icon, &c.Owner, &c.Status)
 
 	return c, err
+}
+
+// mayChangeTag says whether a clan may change its tag to another. A new tag has to be one that creating a clan accepts.
+// Tags from before that rule stay, as long as they don't change.
+func mayChangeTag(current string, wanted string) bool {
+	return wanted == current || clanTagRegex.MatchString(wanted)
 }

@@ -439,7 +439,7 @@ func homeFillBest(md common.MethodData, r *userHomeResponse, kind homeKind) erro
 		INNER JOIN beatmaps ON beatmaps.beatmap_md5 = %[1]s.beatmap_md5
 		WHERE %[1]s.userid = ? AND %[1]s.play_mode = 0 AND %[1]s.completed = 3
 			AND beatmaps.ranked IN (2, 3)
-		ORDER BY %[1]s.pp DESC, %[1]s.score DESC LIMIT %[3]d`,
+		ORDER BY %[1]s.pp DESC, %[1]s.id DESC LIMIT %[3]d`,
 		kind.table, homeScoreColumns(kind.table), homeScores), r.User.ID)
 	if err != nil {
 		return err

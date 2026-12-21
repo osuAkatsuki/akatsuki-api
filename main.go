@@ -3,6 +3,7 @@ package main
 import (
 	"fmt"
 	"os"
+	"time"
 
 	"golang.org/x/exp/slog"
 
@@ -37,6 +38,7 @@ func main() {
 	if err != nil {
 		slog.Error("Error opening DB connection", "error", err.Error())
 	}
+	configurePool(db)
 
 	db.MapperFunc(func(s string) string {
 		if x, ok := commonClusterfucks[s]; ok {
@@ -56,6 +58,14 @@ func main() {
 	if err != nil {
 		slog.Error("Unable to start server", "error", err.Error())
 	}
+}
+
+// The pool keeps idle connections for requests to reuse, instead of opening one for each. It closes those idle for an hour,
+// well before MySQL's own limit of 8 hours. Open connections stay uncapped: some handlers query while they still read
+// another query's rows, so under a cap, enough of them at once would each wait for a connection that none gives back.
+func configurePool(db *sqlx.DB) {
+	db.SetMaxIdleConns(16)
+	db.SetConnMaxIdleTime(time.Hour)
 }
 
 var commonClusterfucks = map[string]string{

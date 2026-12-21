@@ -22,8 +22,10 @@ import (
 // player gets no new emails, the last link they got still works.
 const PasswordResetWindow = 30 * time.Minute
 
-// Every email costs money, and people can enter somebody else's address.
-const dailyPerKind = 100
+// Every email costs money, and people can enter somebody else's address. All players share this, so it's far above
+// a busy day (12 password resets in the last 30 days at most), so that nobody can use it up for everybody. Reaching
+// it is logged, and Grafana tells staff.
+const dailyPerKind = 1000
 
 const english = "en"
 

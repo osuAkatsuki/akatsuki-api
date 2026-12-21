@@ -66,14 +66,14 @@ func BeginLogin(r *redis.Client, db *sqlx.DB, address string, userID int, entere
 		{"akatsuki:wrong_passwords:address:" + Network(address), wrongPasswordsPerAddress},
 		{"akatsuki:wrong_passwords:account:" + account, wrongPasswordsPerAccount},
 	} {
-		count, err := attempt.count(limited.key)
+		count, isNew, err := attempt.count(limited.key)
 		if err != nil {
 			return attempt, err
 		}
 		if len(attempt.counted) == 1 && count > wrongPasswordsPerTrustedAddress {
 			return attempt, firstError(attempt.Succeeded(), ErrTooManyWrongPasswords)
 		}
-		if count <= limited.limit {
+		if !isFull(count, limited.limit, isNew) {
 			continue
 		}
 		if allowed, err := mayGoOn(); err != nil {
@@ -85,7 +85,14 @@ func BeginLogin(r *redis.Client, db *sqlx.DB, address string, userID int, entere
 	return attempt, nil
 }
 
-func (a *LoginAttempt) count(key string) (int64, error) {
+// isFull says whether an attempt goes over a limit. Once the limit is reached, every password that isn't counted yet
+// goes over it, and so does every one that is: otherwise the answer would tell which passwords somebody tried.
+func isFull(count int64, limit int64, isNew bool) bool {
+	return count > limit || (count == limit && !isNew)
+}
+
+// count adds the password to a key, and returns how many there are and whether it wasn't there yet.
+func (a *LoginAttempt) count(key string) (int64, bool, error) {
 	var added, count *redis.IntCmd
 	_, err := a.redis.TxPipelined(func(pipe *redis.Pipeline) error {
 		added = pipe.SAdd(key, a.fingerprint)
@@ -94,10 +101,11 @@ func (a *LoginAttempt) count(key string) (int64, error) {
 		return nil
 	})
 	if err != nil {
-		return 0, err
+		return 0, false, err
 	}
-	a.counted = append(a.counted, countedKey{key, added.Val() == 1})
-	return count.Val(), nil
+	isNew := added.Val() == 1
+	a.counted = append(a.counted, countedKey{key, isNew})
+	return count.Val(), isNew, nil
 }
 
 // Succeeded takes the attempt back, because its password wasn't wrong.

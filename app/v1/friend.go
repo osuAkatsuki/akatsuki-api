@@ -216,7 +216,7 @@ func addFriend(md common.MethodData, u int) common.CodeMessager {
 		return Err500
 	}
 	if !relExists {
-		_, err := md.DB.Exec("INSERT INTO users_relationships(user1, user2) VALUES (?, ?)", md.User.UserID, u)
+		_, err := md.DB.Exec("INSERT IGNORE INTO users_relationships(user1, user2) VALUES (?, ?)", md.User.UserID, u)
 		if err != nil {
 			md.Err(err)
 			return Err500

@@ -542,13 +542,14 @@ func ConvertBBCodeToHTML(bbcode string) string {
 	bbcodeFinal := fmt.Sprintf("<div class='bbcode-container'>%s</div>", bbcode)
 
 	// Sanitize HTML
-	return wellFormed(policy.Sanitize(bbcodeFinal))
+	return WellFormedHTML(policy.Sanitize(bbcodeFinal))
 }
 
-// wellFormed parses HTML as the contents of a <div> and writes it out again, which closes the elements that it leaves
-// open and drops closing tags that have no opening one. Websites write a userpage into their pages as it is, and the
-// browser parses the whole page as one document, so a stray closing tag would close the elements around the userpage.
-func wellFormed(fragment string) string {
+// WellFormedHTML parses HTML as the contents of a <div> and writes it out again, which closes the elements that it
+// leaves open and drops closing tags that have no opening one. Websites write userpages and announcements into their
+// pages as they are, and the browser parses the whole page as one document, so a stray closing tag would close the
+// elements around them.
+func WellFormedHTML(fragment string) string {
 	container := &nethtml.Node{Type: nethtml.ElementNode, Data: "div", DataAtom: atom.Div}
 	nodes, err := nethtml.ParseFragment(strings.NewReader(fragment), container)
 	if err != nil {

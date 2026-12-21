@@ -10,8 +10,11 @@ import (
 	"gopkg.in/redis.v5"
 )
 
-// clanMembers is what a query says about a clan's members. Restricted players aren't shown.
-const clanMembers = "users.clan_id = ? AND (users.privileges & 3) = 3"
+// visibleClanMember is the condition for the members of a clan that everybody can see. Restricted players aren't among them.
+const visibleClanMember = "users.clan_id = ? AND (users.privileges & 3) = 3"
+
+// maxListedClanMembers bounds what a request can cost. Clans are full with clanMemberLimit, which only joining checks.
+const maxListedClanMembers = 100
 
 // clanBoard is one of the leaderboards that a clan's members can be compared on.
 type clanBoard struct {
@@ -101,8 +104,9 @@ func queryClanMemberStats(md common.MethodData, clanID int, board clanBoard) ([]
 			COALESCE(user_stats.pp, 0), COALESCE(user_stats.avg_accuracy, 0)
 		FROM users
 		LEFT JOIN user_stats ON user_stats.user_id = users.id AND user_stats.mode = ?
-		WHERE `+clanMembers+`
-		ORDER BY COALESCE(user_stats.pp, 0) DESC, users.id`, board.statsMode, clanID)
+		WHERE `+visibleClanMember+`
+		ORDER BY COALESCE(user_stats.pp, 0) DESC, users.id
+		LIMIT ?`, board.statsMode, clanID, maxListedClanMembers)
 	if err != nil {
 		return nil, err
 	}
@@ -202,8 +206,8 @@ func queryClanBestScores(md common.MethodData, clanID int, board clanBoard) ([]c
 		INNER JOIN %[1]s ON %[1]s.id = best.id
 		INNER JOIN beatmaps ON beatmaps.beatmap_md5 = %[1]s.beatmap_md5
 		ORDER BY %[1]s.pp DESC, %[1]s.id DESC %[4]s`,
-		board.scores, homeScoreColumns(board.scores), strings.Join(best, " UNION ALL "),
-		common.Paginate(md.Query("p"), md.Query("l"), clanMemberLimit)), params...)
+		board.scores, userScoreColumns(board.scores), strings.Join(best, " UNION ALL "),
+		common.Paginate(md.Query("p"), md.Query("l"), maxListedClanMembers)), params...)
 	if err != nil {
 		return nil, err
 	}
@@ -220,7 +224,8 @@ func queryClanBestScores(md common.MethodData, clanID int, board clanBoard) ([]c
 }
 
 func queryClanMemberNames(md common.MethodData, clanID int) (map[int]string, error) {
-	rows, err := md.DB.Query("SELECT users.id, users.username FROM users WHERE "+clanMembers, clanID)
+	rows, err := md.DB.Query("SELECT users.id, users.username FROM users WHERE "+visibleClanMember+" ORDER BY users.id LIMIT ?",
+		clanID, maxListedClanMembers)
 	if err != nil {
 		return nil, err
 	}

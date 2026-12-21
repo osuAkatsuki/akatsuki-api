@@ -10,8 +10,8 @@ func TestSharedWithTheOtherServices(t *testing.T) {
 		"2001:db8:1:2:3:4:5:6":   "2001:db8:1:2::/64",
 		"2001:db8:0:0:ffff::abc": "2001:db8::/64",
 	} {
-		if got := network(address); got != want {
-			t.Errorf("network(%q) = %q, want %q", address, got, want)
+		if got := Network(address); got != want {
+			t.Errorf("Network(%q) = %q, want %q", address, got, want)
 		}
 	}
 	if got, want := accountName(1001, "some_player"), "1001"; got != want {

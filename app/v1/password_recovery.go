@@ -81,7 +81,7 @@ func PasswordRecoveryPOST(md common.MethodData) common.CodeMessager {
 		return recoveryRequested
 	}
 
-	resets, err := limits.Count(md.R, "hanayo:password_resets:"+md.ClientIP(), 24*time.Hour)
+	resets, err := limits.Count(md.R, "hanayo:password_resets:"+limits.Network(md.ClientIP()), 24*time.Hour)
 	if err != nil {
 		md.Err(err)
 		return Err500

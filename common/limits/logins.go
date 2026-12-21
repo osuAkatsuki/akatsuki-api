@@ -63,7 +63,7 @@ func BeginLogin(r *redis.Client, db *sqlx.DB, address string, userID int, entere
 		key   string
 		limit int64
 	}{
-		{"akatsuki:wrong_passwords:address:" + network(address), wrongPasswordsPerAddress},
+		{"akatsuki:wrong_passwords:address:" + Network(address), wrongPasswordsPerAddress},
 		{"akatsuki:wrong_passwords:account:" + account, wrongPasswordsPerAccount},
 	} {
 		count, err := attempt.count(limited.key)
@@ -126,7 +126,7 @@ func isKnownAddress(db *sqlx.DB, userID int, address string) (bool, error) {
 	var known []string
 	err := db.Select(&known, "SELECT ip FROM ip_user WHERE userid = ?", userID)
 	for _, k := range known {
-		if network(k) == network(address) {
+		if Network(k) == Network(address) {
 			return true, nil
 		}
 	}
@@ -154,7 +154,8 @@ func fingerprint(account string, passwordMD5 string) string {
 }
 
 // network counts an IPv6 network as one address, because one customer gets all of it.
-func network(address string) string {
+// Network is what counts as one address: an IPv6 network as a whole, because one customer gets all of it.
+func Network(address string) string {
 	ip, err := netip.ParseAddr(address)
 	if err != nil {
 		return address

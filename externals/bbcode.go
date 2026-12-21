@@ -12,6 +12,8 @@ import (
 
 	"github.com/microcosm-cc/bluemonday"
 	"github.com/osuAkatsuki/akatsuki-api/common"
+	nethtml "golang.org/x/net/html"
+	"golang.org/x/net/html/atom"
 )
 
 const letterBytes = "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ"
@@ -540,5 +542,24 @@ func ConvertBBCodeToHTML(bbcode string) string {
 	bbcodeFinal := fmt.Sprintf("<div class='bbcode-container'>%s</div>", bbcode)
 
 	// Sanitize HTML
-	return policy.Sanitize(bbcodeFinal)
+	return WellFormedHTML(policy.Sanitize(bbcodeFinal))
+}
+
+// WellFormedHTML parses HTML as the contents of a <div> and writes it out again, which closes the elements that it
+// leaves open and drops closing tags that have no opening one. Websites write userpages and announcements into their
+// pages as they are, and the browser parses the whole page as one document, so a stray closing tag would close the
+// elements around them.
+func WellFormedHTML(fragment string) string {
+	container := &nethtml.Node{Type: nethtml.ElementNode, Data: "div", DataAtom: atom.Div}
+	nodes, err := nethtml.ParseFragment(strings.NewReader(fragment), container)
+	if err != nil {
+		panic(fmt.Sprintf("reading HTML from a string failed: %v", err))
+	}
+	var output strings.Builder
+	for _, node := range nodes {
+		if err := nethtml.Render(&output, node); err != nil {
+			panic(fmt.Sprintf("writing HTML to a string failed: %v", err))
+		}
+	}
+	return output.String()
 }

@@ -89,3 +89,62 @@ func TestConvertBBCodeToHTMLProfileFormatting(t *testing.T) {
 		t.Error("spoiler button uses an inline handler")
 	}
 }
+
+// Websites write a userpage into their pages as it is, so nothing in it may close or leave the box it's put in.
+func TestConvertBBCodeToHTMLStaysInItsBox(t *testing.T) {
+	tags := []string{
+		"b", "bold", "i", "italic", "u", "underline", "s", "strike", "centre", "center", "left", "right",
+		"size=150", "url", "url=https://example.com", "email", "email=someone@example.com", "img",
+		"quote", "quote=someone", "list", "list=1", "box", "box=Title", "spoilerbox", "spoiler", "notice",
+		"heading", "container", "code", "audio", "imagemap", "profile", "youtube", "twitch",
+	}
+	inputs := []string{
+		"plain [/box][/box] after",
+		"[url=https://example.com/x]unclosed link",
+		"BEFORE [/box][/box][/box][/box][/box][url=https://example.com/x][b]OUTSIDE",
+	}
+	for _, tag := range tags {
+		name := strings.SplitN(tag, "=", 2)[0]
+		inputs = append(inputs, "["+tag+"]inside", "inside[/"+name+"]OUTSIDE", "[/"+name+"][/"+name+"]["+tag+"]OUTSIDE")
+	}
+	for _, input := range inputs {
+		page := "<!DOCTYPE html><html><body><div id=userpage>" + ConvertBBCodeToHTML(input) +
+			"</div><p id=after>after</p></body></html>"
+		document, err := html.Parse(strings.NewReader(page))
+		if err != nil {
+			t.Fatalf("%q: %v", input, err)
+		}
+		body := findElement(document, "body")
+		var ids []string
+		for child := body.FirstChild; child != nil; child = child.NextSibling {
+			ids = append(ids, elementID(child))
+		}
+		if strings.Join(ids, " ") != "userpage after" {
+			t.Errorf("%q: the page's body has %q, not only the userpage and what follows it", input, ids)
+		}
+	}
+}
+
+func findElement(node *html.Node, name string) *html.Node {
+	if node.Type == html.ElementNode && node.Data == name {
+		return node
+	}
+	for child := node.FirstChild; child != nil; child = child.NextSibling {
+		if found := findElement(child, name); found != nil {
+			return found
+		}
+	}
+	return nil
+}
+
+func elementID(node *html.Node) string {
+	if node.Type != html.ElementNode {
+		return "#" + strings.TrimSpace(node.Data)
+	}
+	for _, attribute := range node.Attr {
+		if attribute.Key == "id" {
+			return attribute.Val
+		}
+	}
+	return node.Data
+}

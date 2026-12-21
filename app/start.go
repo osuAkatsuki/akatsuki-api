@@ -93,6 +93,7 @@ func Start(dbO *sqlx.DB) *fhr.Router {
 		r.Method("/api/v1/users/whatid", v1.UserWhatsTheIDGET)
 		r.Method("/api/v1/users/full", v1.UserFullGET)
 		r.Method("/api/v1/users/achievements", v1.UserAchievementsGET)
+		r.Method("/api/v1/users/dans", v1.UserDansGET)
 		r.Method("/api/v1/users/userpage", v1.UserUserpageGET)
 		r.Method("/api/v1/users/lookup", v1.UserLookupGET)
 		r.Method("/api/v1/users/scores/best", v1.UserScoresBestGET)

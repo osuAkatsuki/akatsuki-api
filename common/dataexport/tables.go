@@ -61,6 +61,18 @@ var tables = []table{
 		FROM users_achievements ua
 		JOIN achievements a ON a.id = ua.achievement_id
 		WHERE ua.user_id = :user_id`},
+	{"dans.json", `
+		SELECT dans.ladder, dans.name, dan_clears.score_id, FALSE AS granted_by_staff,
+			dan_clears.created_at AS received_at
+		FROM dan_clears
+		JOIN dans ON dans.id = dan_clears.dan_id
+		WHERE dan_clears.user_id = :user_id
+		UNION ALL
+		SELECT dans.ladder, dans.name, NULL AS score_id, TRUE AS granted_by_staff,
+			dan_grants.created_at AS received_at
+		FROM dan_grants
+		JOIN dans ON dans.id = dan_grants.dan_id
+		WHERE dan_grants.user_id = :user_id`},
 	{"speedruns.json", `
 		SELECT game_mode, timeframe, score_type, score_value, started_at, ended_at, cancelled_at
 		FROM user_speedruns

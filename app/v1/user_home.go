@@ -375,7 +375,7 @@ func homeFillFirstPlaces(md common.MethodData, r *userHomeResponse, kind homeKin
 		INNER JOIN beatmaps ON beatmaps.beatmap_md5 = scores_first.beatmap_md5
 		INNER JOIN %[1]s ON %[1]s.id = scores_first.scoreid
 		WHERE scores_first.userid = ? AND scores_first.mode = 0 AND scores_first.rx = ?
-		ORDER BY %[1]s.time DESC LIMIT %[3]d`, kind.table, homeScoreColumns(kind.table), homeScores),
+		ORDER BY scores_first.scoreid DESC LIMIT %[3]d`, kind.table, homeScoreColumns(kind.table), homeScores),
 		r.User.ID, rx)
 	if err != nil {
 		return err

@@ -25,7 +25,7 @@ func main() {
 
 	settings := common.LoadSettings()
 
-	dns := fmt.Sprintf("%s:%s@tcp(%s:%d)/%s?parseTime=true&charset=utf8mb4,utf8&collation=utf8mb4_general_ci",
+	dns := fmt.Sprintf("%s:%s@tcp(%s:%d)/%s?parseTime=true&charset=utf8mb4,utf8&collation=utf8mb4_general_ci&interpolateParams=true",
 		settings.DB_USER,
 		settings.DB_PASS,
 		settings.DB_HOST,

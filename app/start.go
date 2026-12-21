@@ -105,6 +105,8 @@ func Start(dbO *sqlx.DB) *fhr.Router {
 		r.Method("/api/v1/badges/members", v1.BadgeMembersGET)
 		r.Method("/api/v1/clans", v1.ClansGET)
 		r.Method("/api/v1/clans/members", v1.ClanMembersGET)
+		r.Method("/api/v1/clans/members/stats", v1.ClanMembersStatsGET)
+		r.Method("/api/v1/clans/scores/best", v1.ClanScoresBestGET)
 		r.Method("/api/v1/clans/stats", v1.ClanStatsGET)
 		r.Method("/api/v1/clans/stats/all", v1.ClanLeaderboardGET)
 		r.Method("/api/v1/clans/stats/first", v1.ClansFirstPlaceRankingGET)

@@ -331,7 +331,7 @@ func homeFillHistory(md common.MethodData, r *userHomeResponse, kind homeKind, n
 }
 
 // The columns scanUserScore reads, of `table` and beatmaps.
-func homeScoreColumns(table string) string {
+func userScoreColumns(table string) string {
 	return strings.ReplaceAll(`{t}.id, {t}.beatmap_md5, {t}.score,
 		{t}.max_combo, {t}.full_combo, {t}.mods,
 		{t}.300_count, {t}.100_count, {t}.50_count,
@@ -375,7 +375,7 @@ func homeFillFirstPlaces(md common.MethodData, r *userHomeResponse, kind homeKin
 		INNER JOIN beatmaps ON beatmaps.beatmap_md5 = scores_first.beatmap_md5
 		INNER JOIN %[1]s ON %[1]s.id = scores_first.scoreid
 		WHERE scores_first.userid = ? AND scores_first.mode = 0 AND scores_first.rx = ?
-		ORDER BY scores_first.scoreid DESC LIMIT %[3]d`, kind.table, homeScoreColumns(kind.table), homeScores),
+		ORDER BY scores_first.scoreid DESC LIMIT %[3]d`, kind.table, userScoreColumns(kind.table), homeScores),
 		r.User.ID, rx)
 	if err != nil {
 		return err
@@ -440,7 +440,7 @@ func homeFillBest(md common.MethodData, r *userHomeResponse, kind homeKind) erro
 		WHERE %[1]s.userid = ? AND %[1]s.play_mode = 0 AND %[1]s.completed = 3
 			AND beatmaps.ranked IN (2, 3)
 		ORDER BY %[1]s.pp DESC, %[1]s.id DESC LIMIT %[3]d`,
-		kind.table, homeScoreColumns(kind.table), homeScores), r.User.ID)
+		kind.table, userScoreColumns(kind.table), homeScores), r.User.ID)
 	if err != nil {
 		return err
 	}

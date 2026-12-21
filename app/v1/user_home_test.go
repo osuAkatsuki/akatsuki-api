@@ -42,14 +42,14 @@ func TestHomeUTCOffsetTakesWholeMinutesWithinADay(t *testing.T) {
 	}
 }
 
-func TestHomeScoreColumnsNameTheTableOnly(t *testing.T) {
-	columns := homeScoreColumns("scores_relax")
+func TestUserScoreColumnsNameTheTableOnly(t *testing.T) {
+	columns := userScoreColumns("scores_relax")
 	for _, want := range []string{"scores_relax.id,", "scores_relax.userid", "beatmaps.beatmap_id"} {
 		if !strings.Contains(columns, want) {
-			t.Errorf("homeScoreColumns lacks %q: %s", want, columns)
+			t.Errorf("userScoreColumns lacks %q: %s", want, columns)
 		}
 	}
 	if strings.Contains(columns, "{t}") || strings.Contains(columns, "beatmapscores") {
-		t.Errorf("homeScoreColumns: %s", columns)
+		t.Errorf("userScoreColumns: %s", columns)
 	}
 }

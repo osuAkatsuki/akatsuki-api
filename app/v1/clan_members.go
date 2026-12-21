@@ -1,0 +1,243 @@
+package v1
+
+import (
+	"database/sql"
+	"fmt"
+	"strconv"
+	"strings"
+
+	"github.com/osuAkatsuki/akatsuki-api/common"
+	"gopkg.in/redis.v5"
+)
+
+// visibleClanMember is the condition for the members of a clan that everybody can see. Restricted players aren't among them.
+const visibleClanMember = "users.clan_id = ? AND (users.privileges & 3) = 3"
+
+// maxListedClanMembers bounds what a request can cost. Clans are full with clanMemberLimit, which only joining checks.
+const maxListedClanMembers = 100
+
+// clanBoard is one of the leaderboards that a clan's members can be compared on.
+type clanBoard struct {
+	// statsMode is the one in user_stats, which has a number for each mode of vanilla, relax and autopilot.
+	statsMode int
+	mode      int
+	scores    string
+	// ranks is where redis has the players of the leaderboard, by their pp.
+	ranks string
+}
+
+// clanBoardOf returns the leaderboard for the arguments m and rx, and false if there is none.
+func clanBoardOf(m, rx string) (clanBoard, bool) {
+	mode, relax := common.Int(m), common.Int(rx)
+	tables := [...]struct{ scores, ranks string }{
+		{"scores", "ripple:leaderboard:"},
+		{"scores_relax", "ripple:relaxboard:"},
+		{"scores_ap", "ripple:autoboard:"},
+	}
+	if mode < 0 || mode >= len(modesToReadable) || relax < 0 || relax >= len(tables) {
+		return clanBoard{}, false
+	}
+	return clanBoard{
+		statsMode: mode + relax*4,
+		mode:      mode,
+		scores:    tables[relax].scores,
+		ranks:     tables[relax].ranks + modesToReadable[mode],
+	}, true
+}
+
+// clanAndBoard returns what a request about a clan's members asks for, or how to refuse it.
+func clanAndBoard(md common.MethodData) (clanID int, board clanBoard, refusal common.CodeMessager) {
+	clanID = common.Int(md.Query("id"))
+	if clanID <= 0 {
+		return 0, board, ErrMissingField("id")
+	}
+	board, ok := clanBoardOf(md.Query("m"), md.Query("rx"))
+	if !ok {
+		return 0, board, common.SimpleResponse(400, "invalid mode or relax value")
+	}
+	if _, err := getClan(clanID, md); err == sql.ErrNoRows {
+		return 0, board, errClanNotFound
+	} else if err != nil {
+		md.Err(err)
+		return 0, board, Err500
+	}
+	return clanID, board, nil
+}
+
+type clanMemberStats struct {
+	ID         int                `json:"id"`
+	Username   string             `json:"username"`
+	Country    string             `json:"country"`
+	ChosenMode clanMemberModeData `json:"chosen_mode"`
+}
+
+type clanMemberModeData struct {
+	PP       int     `json:"pp"`
+	Accuracy float64 `json:"accuracy"`
+	// Null for those who aren't on the leaderboard, such as inactive players.
+	GlobalLeaderboardRank *int `json:"global_leaderboard_rank"`
+}
+
+// ClanMembersStatsGET retrieves a clan's members with their statistics in a mode, those with the most pp first.
+func ClanMembersStatsGET(md common.MethodData) common.CodeMessager {
+	clanID, board, refusal := clanAndBoard(md)
+	if refusal != nil {
+		return refusal
+	}
+	members, err := queryClanMemberStats(md, clanID, board)
+	if err == nil {
+		err = fillClanMemberRanks(md.R, board, members)
+	}
+	if err != nil {
+		md.Err(err)
+		return Err500
+	}
+	return struct {
+		common.ResponseBase
+		Members []clanMemberStats `json:"members"`
+	}{common.ResponseBase{Code: 200}, members}
+}
+
+func queryClanMemberStats(md common.MethodData, clanID int, board clanBoard) ([]clanMemberStats, error) {
+	rows, err := md.DB.Query(`
+		SELECT users.id, users.username, users.country,
+			COALESCE(user_stats.pp, 0), COALESCE(user_stats.avg_accuracy, 0)
+		FROM users
+		LEFT JOIN user_stats ON user_stats.user_id = users.id AND user_stats.mode = ?
+		WHERE `+visibleClanMember+`
+		ORDER BY COALESCE(user_stats.pp, 0) DESC, users.id
+		LIMIT ?`, board.statsMode, clanID, maxListedClanMembers)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	members := []clanMemberStats{}
+	for rows.Next() {
+		var m clanMemberStats
+		if err := rows.Scan(&m.ID, &m.Username, &m.Country, &m.ChosenMode.PP, &m.ChosenMode.Accuracy); err != nil {
+			return nil, err
+		}
+		members = append(members, m)
+	}
+	return members, rows.Err()
+}
+
+// fillClanMemberRanks looks up all ranks at once.
+func fillClanMemberRanks(r *redis.Client, board clanBoard, members []clanMemberStats) error {
+	if len(members) == 0 {
+		return nil
+	}
+	ranks := make([]*redis.IntCmd, len(members))
+	// It returns the first error of any command, which redis.Nil is too. So each is looked at below.
+	r.Pipelined(func(pipe *redis.Pipeline) error {
+		for i, member := range members {
+			ranks[i] = pipe.ZRevRank(board.ranks, strconv.Itoa(member.ID))
+		}
+		return nil
+	})
+	for i, rank := range ranks {
+		index, err := rank.Result()
+		if err == redis.Nil {
+			continue
+		}
+		if err != nil {
+			return err
+		}
+		position := int(index) + 1
+		members[i].ChosenMode.GlobalLeaderboardRank = &position
+	}
+	return nil
+}
+
+type clanScoreUser struct {
+	ID       int    `json:"id"`
+	Username string `json:"username"`
+}
+
+type clanScore struct {
+	userScore
+	User clanScoreUser `json:"user"`
+}
+
+// ClanScoresBestGET retrieves the best score of each of a clan's members on ranked and approved beatmaps, by pp, those
+// with the most pp first.
+func ClanScoresBestGET(md common.MethodData) common.CodeMessager {
+	clanID, board, refusal := clanAndBoard(md)
+	if refusal != nil {
+		return refusal
+	}
+	scores, err := queryClanBestScores(md, clanID, board)
+	if err != nil {
+		md.Err(err)
+		return Err500
+	}
+	return struct {
+		common.ResponseBase
+		Scores []clanScore `json:"scores"`
+	}{common.ResponseBase{Code: 200}, scores}
+}
+
+func queryClanBestScores(md common.MethodData, clanID int, board clanBoard) ([]clanScore, error) {
+	names, err := queryClanMemberNames(md, clanID)
+	if err != nil {
+		return nil, err
+	}
+	if len(names) == 0 {
+		return []clanScore{}, nil
+	}
+	// One query for each member, so that MySQL reads their (userid, play_mode, completed, pp) index from the end and
+	// stops at the first score. In a LATERAL join, it would sort all of their scores. What's best is the same as in
+	// UserScoresBestGET.
+	best := make([]string, 0, len(names))
+	params := make([]interface{}, 0, 2*len(names))
+	for id := range names {
+		best = append(best, fmt.Sprintf(`(
+			SELECT %[1]s.id FROM %[1]s
+			INNER JOIN beatmaps ON beatmaps.beatmap_md5 = %[1]s.beatmap_md5
+			WHERE %[1]s.userid = ? AND %[1]s.play_mode = ? AND %[1]s.completed = 3
+			AND beatmaps.ranked IN (2, 3)
+			ORDER BY %[1]s.pp DESC, %[1]s.id DESC
+			LIMIT 1)`, board.scores))
+		params = append(params, id, board.mode)
+	}
+	rows, err := md.DB.Query(fmt.Sprintf(`
+		SELECT %[2]s
+		FROM (%[3]s) best
+		INNER JOIN %[1]s ON %[1]s.id = best.id
+		INNER JOIN beatmaps ON beatmaps.beatmap_md5 = %[1]s.beatmap_md5
+		ORDER BY %[1]s.pp DESC, %[1]s.id DESC %[4]s`,
+		board.scores, userScoreColumns(board.scores), strings.Join(best, " UNION ALL "),
+		common.Paginate(md.Query("p"), md.Query("l"), maxListedClanMembers)), params...)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	scores := []clanScore{}
+	for rows.Next() {
+		score, err := scanUserScore(rows)
+		if err != nil {
+			return nil, err
+		}
+		scores = append(scores, clanScore{score, clanScoreUser{score.UserID, names[score.UserID]}})
+	}
+	return scores, rows.Err()
+}
+
+func queryClanMemberNames(md common.MethodData, clanID int) (map[int]string, error) {
+	rows, err := md.DB.Query("SELECT users.id, users.username FROM users WHERE "+visibleClanMember+" ORDER BY users.id LIMIT ?",
+		clanID, maxListedClanMembers)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	names := map[int]string{}
+	for rows.Next() {
+		var id int
+		var name string
+		if err := rows.Scan(&id, &name); err != nil {
+			return nil, err
+		}
+		names[id] = name
+	}
+	return names, rows.Err()
+}

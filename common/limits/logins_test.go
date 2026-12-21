@@ -24,3 +24,21 @@ func TestSharedWithTheOtherServices(t *testing.T) {
 		t.Errorf("fingerprint = %q, want %q", got, want)
 	}
 }
+
+// The game server, the score server, the admin panel and performance-service have the same test with the same values.
+func TestIsFull(t *testing.T) {
+	for _, test := range []struct {
+		count, limit int64
+		isNew, full  bool
+	}{
+		{9, 10, true, false},
+		{9, 10, false, false},
+		{10, 10, true, false},
+		{10, 10, false, true},
+		{11, 10, true, true},
+	} {
+		if got := isFull(test.count, test.limit, test.isNew); got != test.full {
+			t.Errorf("isFull(%d, %d, %v) = %v, want %v", test.count, test.limit, test.isNew, got, test.full)
+		}
+	}
+}

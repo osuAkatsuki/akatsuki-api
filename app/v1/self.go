@@ -74,7 +74,13 @@ func UsersSelfSettingsPOST(md common.MethodData) common.CodeMessager {
 	md.Unmarshal(&d)
 
 	// input sanitisation
-	if md.User.UserPrivileges&common.UserPrivilegeDonor > 0 {
+	var mayHaveCustomBadge bool
+	err := md.DB.QueryRow("SELECT can_custom_badge FROM users WHERE id = ?", md.ID()).Scan(&mayHaveCustomBadge)
+	if err != nil {
+		md.Err(err)
+		return Err500
+	}
+	if mayHaveCustomBadge && md.User.UserPrivileges&common.UserPrivilegeDonor > 0 {
 		d.CustomBadge.Name = common.WithoutOldDomain(common.SanitiseString(d.CustomBadge.Name))
 		// d.CustomBadge.Icon = sanitiseIconName(d.CustomBadge.Icon)
 	} else {
@@ -142,7 +148,7 @@ func UsersSelfSettingsPOST(md common.MethodData) common.CodeMessager {
 		Add("leaderboard_size", d.LeaderboardSize).
 		Add("accent_colour", d.AccentColour).
 		Add("user_title", d.UserTitle)
-	_, err := md.DB.Exec("UPDATE users SET "+q.Fields()+" WHERE id = ?", append(q.Parameters, md.ID())...)
+	_, err = md.DB.Exec("UPDATE users SET "+q.Fields()+" WHERE id = ?", append(q.Parameters, md.ID())...)
 	if err != nil {
 		md.Err(err)
 		return Err500
@@ -168,6 +174,8 @@ type userSettingsResponse struct {
 	UserTitle      userTitleResponse `json:"user_title"`
 	EligibleTitles []eligibleTitle   `json:"eligible_titles"`
 	userSettingsData
+	// MayHaveCustomBadge is false for players without Akatsuki+, and for those whose badge staff took away.
+	MayHaveCustomBadge bool `json:"may_have_custom_badge"`
 }
 
 // getEligibleTitles determines which titles a user is eligible for based on their privileges and badges.
@@ -312,7 +320,6 @@ func resolveUserTitle(selected sql.NullString, eligible []eligibleTitle) userTit
 // UsersSelfSettingsGET allows to get "sensitive" information about the current user.
 func UsersSelfSettingsGET(md common.MethodData) common.CodeMessager {
 	var r userSettingsResponse
-	var ccb bool
 	var privileges uint64
 	var userTitleID sql.NullString
 	r.Code = 200
@@ -330,7 +337,7 @@ WHERE id = ?`, md.ID()).Scan(
 		&r.ID, &r.Username,
 		&r.Email, &r.FavouriteMode,
 		&r.CustomBadge.Show, &r.CustomBadge.Icon,
-		&r.CustomBadge.Name, &ccb,
+		&r.CustomBadge.Name, &r.MayHaveCustomBadge,
 		&r.PlayStyle, &r.VanillaPPLeaderboards,
 		&r.LeaderboardSize, &r.AccentColour,
 		&privileges, &userTitleID,
@@ -339,7 +346,7 @@ WHERE id = ?`, md.ID()).Scan(
 		md.Err(err)
 		return Err500
 	}
-	if !ccb {
+	if !r.MayHaveCustomBadge {
 		r.CustomBadge = struct {
 			singleBadge
 			Show *bool `json:"show"`

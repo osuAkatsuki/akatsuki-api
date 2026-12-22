@@ -12,13 +12,10 @@ type UpdateQuery struct {
 	Parameters []interface{}
 }
 
-// Add adds a new field with correspective value to UpdateQuery
+// Add adds a new field with correspective value to UpdateQuery, unless the value is a nil pointer
 func (u *UpdateQuery) Add(field string, value interface{}) *UpdateQuery {
 	val := reflect.ValueOf(value)
 	if val.Kind() == reflect.Ptr && val.IsNil() {
-		return u
-	}
-	if s, ok := value.(string); ok && s == "" {
 		return u
 	}
 	u.fields = append(u.fields, field+" = ?")

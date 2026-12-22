@@ -54,15 +54,19 @@ func UsersSelfFavouriteModeGET(md common.MethodData) common.CodeMessager {
 	return f
 }
 
+// customBadgeSettings has nil for what isn't sent, which stays as it is. A name or an icon can also be empty.
+type customBadgeSettings struct {
+	Name *string `json:"name"`
+	Icon *string `json:"icon"`
+	Show *bool   `json:"show"`
+}
+
 type userSettingsData struct {
-	FavouriteMode *int `json:"favourite_mode"`
-	CustomBadge   struct {
-		singleBadge
-		Show *bool `json:"show"`
-	} `json:"custom_badge"`
-	PlayStyle             *int  `json:"play_style"`
-	VanillaPPLeaderboards *bool `json:"vanilla_pp_leaderboards"`
-	LeaderboardSize       *int  `json:"leaderboard_size"`
+	FavouriteMode         *int                `json:"favourite_mode"`
+	CustomBadge           customBadgeSettings `json:"custom_badge"`
+	PlayStyle             *int                `json:"play_style"`
+	VanillaPPLeaderboards *bool               `json:"vanilla_pp_leaderboards"`
+	LeaderboardSize       *int                `json:"leaderboard_size"`
 	// AccentColour is empty without one. It's kept, but not shown to others, while the player has no Akatsuki+.
 	AccentColour *string `json:"accent_colour"`
 	UserTitle    *string `json:"user_title"`
@@ -81,11 +85,12 @@ func UsersSelfSettingsPOST(md common.MethodData) common.CodeMessager {
 		return Err500
 	}
 	if mayHaveCustomBadge && md.User.UserPrivileges&common.UserPrivilegeDonor > 0 {
-		d.CustomBadge.Name = common.WithoutOldDomain(common.SanitiseString(d.CustomBadge.Name))
+		if d.CustomBadge.Name != nil {
+			*d.CustomBadge.Name = common.WithoutOldDomain(common.SanitiseString(*d.CustomBadge.Name))
+		}
 		// d.CustomBadge.Icon = sanitiseIconName(d.CustomBadge.Icon)
 	} else {
-		d.CustomBadge.singleBadge = singleBadge{}
-		d.CustomBadge.Show = nil
+		d.CustomBadge = customBadgeSettings{}
 	}
 	d.FavouriteMode = intPtrIn(0, d.FavouriteMode, 3)
 
@@ -347,10 +352,7 @@ WHERE id = ?`, md.ID()).Scan(
 		return Err500
 	}
 	if !r.MayHaveCustomBadge {
-		r.CustomBadge = struct {
-			singleBadge
-			Show *bool `json:"show"`
-		}{}
+		r.CustomBadge = customBadgeSettings{Name: new(string), Icon: new(string)}
 	}
 
 	eligibleTitles, err := getEligibleTitles(md, r.ID, privileges)

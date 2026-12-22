@@ -1,7 +1,7 @@
 package v1
 
 import (
-	"slices"
+	"strings"
 	"testing"
 )
 
@@ -29,83 +29,98 @@ func TestSplitSongName(t *testing.T) {
 
 func pointer[T any](value T) *T { return &value }
 
-// setsToFind returns four sets, of which osu! only gave 4 the same status.
-func setsToFind() []searchedSet {
-	return []searchedSet{
-		{id: 1, title: "Practice", text: "various artists practice kailler", maps: []searchedMap{
-			{foundDifficulty: foundDifficulty{Name: "Jumps", Stars: pointer(5.5), Status: 2, OsuStatus: pointer(0), PlayCount: 10}, text: "jumps",
-				nomination: &nomination{id: 90, by: &nominator{ID: 7, Username: "gxsty"}}},
-			{foundDifficulty: foundDifficulty{Name: "Streams", Stars: pointer(8.0), Status: 5, OsuStatus: pointer(0), PlayCount: 5}, text: "streams",
-				nomination: &nomination{id: 80, by: &nominator{ID: 8, Username: "daph"}}},
-		}},
-		{id: 2, title: "Loved there", text: "somebody loved there", maps: []searchedMap{
-			{foundDifficulty: foundDifficulty{Name: "A", Stars: pointer(7.0), Status: 2, OsuStatus: pointer(5), PlayCount: 99}, text: "a",
-				nomination: &nomination{id: 85}},
-		}},
-		{id: 3, title: "Unknown", text: "unknown", maps: []searchedMap{
-			{foundDifficulty: foundDifficulty{Name: "Nominated", Status: 5}, text: "nominated", nomination: &nomination{id: 5}},
-			{foundDifficulty: foundDifficulty{Name: "Never nominated", Status: 5}, text: "never nominated"},
-		}},
-		{id: 4, title: "Official", text: "official", maps: []searchedMap{
-			{foundDifficulty: foundDifficulty{Name: "B", Stars: pointer(6.0), Status: 3, OsuStatus: pointer(2), PlayCount: 50}, text: "b"},
-			{foundDifficulty: foundDifficulty{Name: "Taiko", Stars: pointer(3.0), Status: 2, OsuStatus: pointer(2)}, text: "taiko", mode: 1},
-		}},
+func searchFor(t *testing.T, query map[string]string) beatmapsetSearch {
+	t.Helper()
+	search, refusal := beatmapsetSearchFromQuery(func(name string) string { return query[name] })
+	if refusal != nil {
+		t.Fatalf("%v was refused with %v", query, refusal)
 	}
+	return search
 }
 
-func TestBeatmapsetSearch(t *testing.T) {
-	sets := setsToFind()
+func TestBeatmapsetSearchLooksForEveryWord(t *testing.T) {
 	for _, test := range []struct {
-		name  string
-		query map[string]string
-		want  []int
+		text string
+		want [6]string
 	}{
-		{"everything, newest set first", nil, []int{4, 3, 2, 1}},
-		{"only here, last nomination first", map[string]string{"only_akatsuki": "1"}, []int{1, 2, 3}},
-		{"another mode", map[string]string{"mode": "1"}, []int{4}},
-		{"another mode, only here", map[string]string{"mode": "1", "only_akatsuki": "1"}, nil},
-		{"by plays of all difficulties", map[string]string{"sort": "plays"}, []int{2, 4, 1, 3}},
-		{"by stars", map[string]string{"sort": "stars"}, []int{1, 2, 4, 3}},
-		{"by stars of those that fit", map[string]string{"sort": "stars", "max_stars": "7.5"}, []int{2, 4, 1}},
-		{"approved is ranked", map[string]string{"status": "ranked"}, []int{4, 2, 1}},
-		{"loved", map[string]string{"status": "loved"}, []int{3, 1}},
-		{"stars, without those that aren't known", map[string]string{"min_stars": "5.5", "max_stars": "6"}, []int{4, 1}},
-		{"one difficulty has to fit everything", map[string]string{"status": "loved", "max_stars": "6"}, nil},
-		{"words of the set and a difficulty, in any order", map[string]string{"q": " STREAMS kailler "}, []int{1}},
-		{"words of two difficulties", map[string]string{"q": "streams jumps"}, nil},
+		{"", [6]string{"%", "%", "%", "%", "%", "%"}},
+		{"  jump   pack ", [6]string{"%jump%", "%pack%", "%", "%", "%", "%"}},
+		{"a b c d e f g", [6]string{"%a%", "%b%", "%c%", "%d%", "%e%", "%f g%"}},
+		// What LIKE would take for anything else than the character itself
+		{`100% _ \`, [6]string{`%100\%%`, `%\_%`, `%\\%`, "%", "%", "%"}},
 	} {
-		search, refusal := beatmapsetSearchFromQuery(func(name string) string { return test.query[name] })
-		if refusal != nil {
-			t.Errorf("%s: refused with %v", test.name, refusal)
-			continue
-		}
-		var got []int
-		for _, set := range search.find(sets) {
-			got = append(got, set.id)
-		}
-		if !slices.Equal(got, test.want) {
-			t.Errorf("%s: found %v, want %v", test.name, got, test.want)
+		s := searchFor(t, map[string]string{"q": test.text})
+		if got := [6]string{s.Word1, s.Word2, s.Word3, s.Word4, s.Word5, s.Word6}; got != test.want {
+			t.Errorf("%q looks for %q, want %q", test.text, got, test.want)
 		}
 	}
 }
 
-func TestBeatmapsetSearchShowsTheLastNomination(t *testing.T) {
-	sets := setsToFind()
-	got := beatmapsetSearch{status: statusLoved}.response(&sets[0])
-	if got.NominatedBy == nil || got.NominatedBy.Username != "gxsty" {
-		t.Errorf("nominated by %v, want gxsty", got.NominatedBy)
+func TestBeatmapsetSearchFindsUnknownStarsOnlyWithoutARange(t *testing.T) {
+	if !searchFor(t, nil).AnyStars {
+		t.Error("beatmaps whose stars aren't known are left out without a range")
 	}
-	if len(got.Difficulties) != 2 {
-		t.Errorf("%d difficulties, want both", len(got.Difficulties))
+	if searchFor(t, map[string]string{"max_stars": "5"}).AnyStars {
+		t.Error("beatmaps whose stars aren't known are found with a range")
 	}
-	if got := (beatmapsetSearch{}).response(&sets[3]); got.NominatedBy != nil {
-		t.Errorf("nominated by %v, want nobody", got.NominatedBy)
+}
+
+func TestBeatmapsetSearchPages(t *testing.T) {
+	for _, test := range []struct {
+		page, length               string
+		wantedOffset, wantedLength int
+	}{
+		{"", "", 0, mostSetsPerPage},
+		{"3", "24", 48, 24},
+		{"-1", "24", 0, 24},
+		{"2", "5000", mostSetsPerPage, mostSetsPerPage},
+	} {
+		s := searchFor(t, map[string]string{"p": test.page, "l": test.length})
+		if s.Offset != test.wantedOffset || s.Length != test.wantedLength {
+			t.Errorf("page %q of %q starts at %d and has %d", test.page, test.length, s.Offset, s.Length)
+		}
+	}
+	if s := searchFor(t, map[string]string{"p": "9223372036854775807"}); s.Offset < 0 {
+		t.Errorf("a huge page starts at %d", s.Offset)
+	}
+}
+
+func TestFoundSetShowsItsLastNomination(t *testing.T) {
+	rows := []difficultyRow{
+		{BeatmapID: 12, SongName: "xi - Second [Easy]", nomination: nomination{
+			ChangeID: pointer(90), NominatorID: pointer(7), NominatorName: pointer("gxsty")}},
+		{BeatmapID: 11, SongName: "xi - First [Hard]", nomination: nomination{
+			ChangeID: pointer(80), NominatorID: pointer(8), NominatorName: pointer("daph")}},
+		{BeatmapID: 13, SongName: "xi - Third [Hidden]", nomination: nomination{ChangeID: pointer(95)}},
+	}
+	for _, test := range []struct {
+		name string
+		set  foundSet
+		rows []difficultyRow
+		want string
+	}{
+		{"the last one of all", foundSet{}, rows[:2], "gxsty"},
+		{"the last one of those that fit", foundSet{ChangeID: pointer(80)}, rows, "daph"},
+		{"nobody if the profile is hidden", foundSet{}, rows, ""},
+	} {
+		got := test.set.with(test.rows)
+		name := ""
+		if got.NominatedBy != nil {
+			name = got.NominatedBy.Username
+		}
+		if name != test.want {
+			t.Errorf("%s: nominated by %q, want %q", test.name, name, test.want)
+		}
+		if got.Title != "First" || len(got.Difficulties) != len(test.rows) {
+			t.Errorf("%s: %q with %d difficulties", test.name, got.Title, len(got.Difficulties))
+		}
 	}
 }
 
 func TestBeatmapsetSearchRefuses(t *testing.T) {
 	for name, value := range map[string]string{
 		"mode": "4", "status": "pending", "sort": "random", "min_stars": "many", "max_stars": "NaN",
+		"q": strings.Repeat("a", longestSearch+1),
 	} {
 		_, refusal := beatmapsetSearchFromQuery(func(asked string) string {
 			if asked == name {

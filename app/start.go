@@ -49,6 +49,8 @@ func Start(dbO *sqlx.DB) *fhr.Router {
 	// start load achievements
 	go v1.LoadAchievementsEvery(db, time.Minute*10)
 
+	go v1.LoadSearchedBeatmapsetsEvery(db, time.Minute*5)
+
 	// peppyapi
 	{
 		r.Peppy("/api/get_user", peppy.GetUser)
@@ -71,6 +73,7 @@ func Start(dbO *sqlx.DB) *fhr.Router {
 		r.Method("/api/v1/leaderboard/countries", v1.PlayerCountriesGET)
 		r.Method("/api/v1/homepage/activity", v1.HomepageActivityGET)
 		r.Method("/api/v1/beatmapset", v1.BeatmapsetGET)
+		r.Method("/api/v1/beatmapsets/search", v1.BeatmapsetSearchGET)
 
 		// Accounts
 		r.Method("/api/v1/session", v1.SessionGET)

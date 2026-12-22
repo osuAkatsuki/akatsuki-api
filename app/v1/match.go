@@ -5,7 +5,6 @@ import (
 	"database/sql/driver"
 	"encoding/json"
 	"fmt"
-	"regexp"
 	"time"
 
 	"github.com/osuAkatsuki/akatsuki-api/common"
@@ -103,19 +102,6 @@ type matchDataResponse struct {
 	FirstEventId  int          `json:"first_event_id"`
 	LatestEventId int          `json:"latest_event_id"`
 	CurrentGameId *int         `json:"current_game_id"`
-}
-
-var SongNameRegex = regexp.MustCompile(`^(.+) - (.+) \[(.+)\]$`)
-
-func splitSongName(songName string) (string, string, string) {
-	var artist, title, version string
-	matches := SongNameRegex.FindStringSubmatch(songName)
-	if len(matches) == 4 {
-		artist = matches[1]
-		title = matches[2]
-		version = matches[3]
-	}
-	return artist, title, version
 }
 
 func inList(list []int, value int) bool {
@@ -247,10 +233,10 @@ func MatchGET(md common.MethodData) common.CodeMessager {
 
 		if gameId != nil {
 			me.Game = &MatchGame{}
-			var songName string
+			var songName, fileName string
 			err = md.DB.QueryRow(
 				`SELECT g.id, g.mode, g.mods, g.scoring_type, g.team_type,
-				g.start_time, g.end_time, b.beatmap_id, b.beatmapset_id, b.song_name
+				g.start_time, g.end_time, b.beatmap_id, b.beatmapset_id, b.song_name, b.file_name
 				FROM match_games g
 				INNER JOIN beatmaps b
 				ON g.beatmap_id = b.beatmap_id
@@ -259,7 +245,7 @@ func MatchGET(md common.MethodData) common.CodeMessager {
 			).Scan(
 				&me.Game.Id, &me.Game.Mode, &me.Game.Mods, &me.Game.ScoringType,
 				&me.Game.TeamType, &me.Game.StartTime, &me.Game.EndTime,
-				&me.Game.Beatmap.Id, &me.Game.Beatmap.BeatmapsetId, &songName,
+				&me.Game.Beatmap.Id, &me.Game.Beatmap.BeatmapsetId, &songName, &fileName,
 			)
 
 			if err != nil {
@@ -267,7 +253,7 @@ func MatchGET(md common.MethodData) common.CodeMessager {
 				continue
 			}
 
-			me.Game.Beatmap.Artist, me.Game.Beatmap.Title, me.Game.Beatmap.Version = splitSongName(songName)
+			me.Game.Beatmap.Artist, me.Game.Beatmap.Title, me.Game.Beatmap.Version = splitSongName(songName, fileName)
 
 			useAvg := me.Game.ScoringType == 1 || me.Game.ScoringType == 2
 

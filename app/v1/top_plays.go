@@ -14,6 +14,8 @@ const (
 	topPlaysPerPage = 50
 	// The further down, the more plays have to be skipped that don't count.
 	maxTopPlaysPages = 10
+	// How many plays are skipped depends on the data, so MySQL gives up after 5 seconds.
+	topPlaysTimeLimit = "/*+ MAX_EXECUTION_TIME(5000) */"
 )
 
 // filterableMods are those that top plays can be asked for with: NF, EZ, HD, HR, DT, HT, FL and FI. Nightcore also
@@ -98,60 +100,55 @@ func topPlaysKind(mode, rx int) (playsKind, bool) {
 	return playsKind{}, false
 }
 
-// playsOrder is an index that has plays in the order of their pp, and the columns that it's sorted by. MySQL sorts all of
-// the plays if it's asked for any other order, even among those with the same pp.
-type playsOrder struct {
-	index   string
-	columns string
-}
+// playsOrder is the one of both indexes for top plays, read from the end. MySQL sorts all of the plays if it's asked for
+// any other order, even among those with the same pp.
+const playsOrder = "pp DESC, userid DESC, id DESC"
 
 func queryTopPlays(md common.MethodData, kind playsKind, page int) ([]int64, error) {
-	order := playsOrder{"pp", "pp DESC, id DESC"}
-	return queryPageOfPlays(md, []string{bestPlays(kind, order, "", page)}, order, page)
+	return queryPageOfPlays(md, []string{bestPlays(kind, "idx_top_plays", "", page)}, page)
 }
 
 func queryTopPlaysWithMods(md common.MethodData, kind playsKind, mods int, page int) ([]int64, error) {
-	order := playsOrder{kind.table + "_idx_top_plays", "pp DESC, userid DESC, id DESC"}
 	// Grouped by all columns that the index begins with, as MySQL then skips from one to the next. For DISTINCT, it
 	// reads all plays of the mode.
 	var played []int
 	err := md.DB.Select(&played, fmt.Sprintf(`
-		SELECT mods FROM %s FORCE INDEX (%s)
+		SELECT %[2]s mods FROM %[1]s FORCE INDEX (%[1]s_idx_top_plays_by_mods)
 		WHERE play_mode = ? AND completed = 3
-		GROUP BY play_mode, completed, mods`, kind.table, order.index), kind.mode)
+		GROUP BY play_mode, completed, mods`, kind.table, topPlaysTimeLimit), kind.mode)
 	if err != nil {
 		return nil, err
 	}
 	var best []string
 	for _, bits := range played {
 		if areMods(bits, mods) {
-			best = append(best, bestPlays(kind, order, fmt.Sprintf("AND best.mods = %d", bits), page))
+			best = append(best, bestPlays(kind, "idx_top_plays_by_mods", fmt.Sprintf("AND best.mods = %d", bits), page))
 		}
 	}
 	if len(best) == 0 {
 		return nil, nil
 	}
-	return queryPageOfPlays(md, best, order, page)
+	return queryPageOfPlays(md, best, page)
 }
 
-// bestPlays selects the plays with the most pp, as many as there are up to the end of a page.
-func bestPlays(kind playsKind, order playsOrder, condition string, page int) string {
+// bestPlays selects the plays with the most pp, as many as there are up to the end of a page. MySQL would rather sort
+// all plays of the mode, so the index and the order of the joins are given.
+func bestPlays(kind playsKind, index string, condition string, page int) string {
 	return fmt.Sprintf(`(
 		SELECT best.id, best.userid, best.pp
-		FROM %[1]s best FORCE INDEX (%[2]s)
+		FROM %[1]s best FORCE INDEX (%[1]s_%[2]s)
 		STRAIGHT_JOIN users ON users.id = best.userid AND (users.privileges & 3) = 3
 		STRAIGHT_JOIN %[1]s play ON play.id = best.id
 		STRAIGHT_JOIN beatmaps ON beatmaps.beatmap_md5 = play.beatmap_md5 AND beatmaps.ranked IN (2, 3)
 		WHERE best.play_mode = %[3]d AND best.completed = 3 AND best.pp > 0 %[4]s
-		ORDER BY best.%[5]s
-		LIMIT %[6]d)`, kind.table, order.index, kind.mode, condition,
-		strings.ReplaceAll(order.columns, ", ", ", best."), page*topPlaysPerPage)
+		ORDER BY best.pp DESC, best.userid DESC, best.id DESC
+		LIMIT %[5]d)`, kind.table, index, kind.mode, condition, page*topPlaysPerPage)
 }
 
-func queryPageOfPlays(md common.MethodData, best []string, order playsOrder, page int) ([]int64, error) {
+func queryPageOfPlays(md common.MethodData, best []string, page int) ([]int64, error) {
 	var ids []int64
-	err := md.DB.Select(&ids, fmt.Sprintf("SELECT id FROM (%s) plays ORDER BY %s LIMIT ?, ?",
-		strings.Join(best, " UNION ALL "), order.columns), (page-1)*topPlaysPerPage, topPlaysPerPage)
+	err := md.DB.Select(&ids, fmt.Sprintf("SELECT %s id FROM (%s) plays ORDER BY %s LIMIT ?, ?",
+		topPlaysTimeLimit, strings.Join(best, " UNION ALL "), playsOrder), (page-1)*topPlaysPerPage, topPlaysPerPage)
 	return ids, err
 }
 

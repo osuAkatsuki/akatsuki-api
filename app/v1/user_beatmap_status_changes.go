@@ -16,8 +16,8 @@ type beatmapsetStatusChange struct {
 	// Difficulties is how many of them got the status.
 	Difficulties int `json:"difficulties" db:"difficulties"`
 	Status       int `json:"status" db:"status"`
-	// ChangedAt is when the last of them got it. It's missing for changes from
-	// before their time was recorded.
+	// ChangedAt is when the last of them got it. It's missing for the changes
+	// whose time wasn't recorded.
 	ChangedAt *time.Time `json:"changed_at" db:"changed_at"`
 }
 
@@ -34,7 +34,9 @@ type userBeatmapStatusChangesResponse struct {
 }
 
 // UserBeatmapStatusChangesGET returns the beatmap sets that a player ranked,
-// loved or unranked on Akatsuki, newest first.
+// loved or unranked on Akatsuki, newest first. A difficulty can change many
+// times, and only counts for who gave it the status that it has now. Nobody
+// did if it lost that status since.
 func UserBeatmapStatusChangesGET(md common.MethodData) common.CodeMessager {
 	userID := common.Int(md.Query("id"))
 	if response := checkProfileVisibility(md, "users.id = ?", userID); response != nil {
@@ -51,6 +53,12 @@ func UserBeatmapStatusChangesGET(md common.MethodData) common.CodeMessager {
 		FROM beatmap_status_changes
 		INNER JOIN beatmaps ON beatmaps.beatmap_id = beatmap_status_changes.beatmap_id
 		WHERE beatmap_status_changes.user_id = ?
+			AND beatmap_status_changes.status = beatmaps.ranked
+			AND NOT EXISTS (
+				SELECT 1 FROM beatmap_status_changes later
+				WHERE later.beatmap_id = beatmap_status_changes.beatmap_id
+				AND later.id > beatmap_status_changes.id
+			)
 		GROUP BY beatmap_status_changes.status
 		ORDER BY beatmap_status_changes.status`, userID)
 	if err != nil {
@@ -62,14 +70,20 @@ func UserBeatmapStatusChangesGET(md common.MethodData) common.CodeMessager {
 		SELECT beatmaps.beatmapset_id,
 			ANY_VALUE(beatmaps.beatmap_id) AS beatmap_id,
 			ANY_VALUE(beatmaps.song_name) AS song_name,
-			COUNT(DISTINCT beatmaps.beatmap_id) AS difficulties,
+			COUNT(*) AS difficulties,
 			beatmap_status_changes.status,
 			MAX(beatmap_status_changes.created_at) AS changed_at
 		FROM beatmap_status_changes
 		INNER JOIN beatmaps ON beatmaps.beatmap_id = beatmap_status_changes.beatmap_id
 		WHERE beatmap_status_changes.user_id = ?
+			AND beatmap_status_changes.status = beatmaps.ranked
+			AND NOT EXISTS (
+				SELECT 1 FROM beatmap_status_changes later
+				WHERE later.beatmap_id = beatmap_status_changes.beatmap_id
+				AND later.id > beatmap_status_changes.id
+			)
 		GROUP BY beatmaps.beatmapset_id, beatmap_status_changes.status
-		ORDER BY changed_at DESC, beatmaps.beatmapset_id DESC, beatmap_status_changes.status
+		ORDER BY MAX(beatmap_status_changes.id) DESC
 		`+common.Paginate(md.Query("p"), md.Query("l"), 100), userID)
 	if err != nil {
 		md.Err(err)

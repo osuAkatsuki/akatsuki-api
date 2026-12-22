@@ -4,6 +4,7 @@ import (
 	"database/sql"
 	"strconv"
 	"strings"
+	"time"
 
 	"github.com/jmoiron/sqlx"
 
@@ -26,6 +27,10 @@ type leaderboardUser struct {
 	ChosenMode    modeData `json:"chosen_mode"`
 	PlayStyle     int      `json:"play_style"`
 	FavouriteMode int      `json:"favourite_mode"`
+	// Rank30DaysAgo is what the place in this leaderboard was, which is the one
+	// of a country if that was asked for. It's null for who had none, and by
+	// score, whose ranks aren't recorded.
+	Rank30DaysAgo *int `json:"rank_30_days_ago"`
 }
 
 // toLeaderboardUser converts leaderboardUserDB to leaderboardUser
@@ -231,7 +236,68 @@ func LeaderboardGET(md common.MethodData) common.CodeMessager {
 		}
 		resp.Users = append(resp.Users, u)
 	}
+	// The leaderboard is worth showing without them.
+	err = fillRanks30DaysAgo(md, resp.Users, modeInt+(rx*4), md.Query("country") != "", time.Now())
+	if err != nil {
+		md.Err(err)
+	}
 	return resp
+}
+
+// fillRanks30DaysAgo adds the ranks that were recorded in the night 30 days ago.
+func fillRanks30DaysAgo(md common.MethodData, users []leaderboardUser, statsMode int, inCountry bool, now time.Time) error {
+	if len(users) == 0 {
+		return nil
+	}
+	ids := make([]int, len(users))
+	for i, user := range users {
+		ids[i] = user.ID
+	}
+	// rank is a reserved word in MySQL 8.
+	column := "`rank`"
+	if inCountry {
+		column = "country_rank"
+	}
+	// Everybody's are recorded once a night. The second day is for a night that was skipped or late.
+	until := now.UTC().AddDate(0, 0, -30)
+	query, args, err := sqlx.In("SELECT user_id, COALESCE("+column+", 0) AS place "+
+		"FROM user_profile_history WHERE user_id IN (?) AND mode = ? "+
+		"AND captured_at > ? AND captured_at <= ? ORDER BY captured_at",
+		ids, statsMode, until.AddDate(0, 0, -2), until)
+	if err != nil {
+		return err
+	}
+	var captures []rankCapture
+	if err := md.DB.Select(&captures, md.DB.Rebind(query), args...); err != nil {
+		return err
+	}
+	places := latestRanks(captures)
+	for i := range users {
+		if place, ok := places[users[i].ID]; ok {
+			users[i].Rank30DaysAgo = &place
+		}
+	}
+	return nil
+}
+
+// rankCapture is a recorded rank, which is 0 for who had none.
+type rankCapture struct {
+	UserID int `db:"user_id"`
+	Place  int `db:"place"`
+}
+
+// latestRanks returns the last rank of each user in captures, which are sorted
+// by time. It leaves out those whose last capture has no rank.
+func latestRanks(captures []rankCapture) map[int]int {
+	ranks := make(map[int]int, len(captures))
+	for _, capture := range captures {
+		if capture.Place == 0 {
+			delete(ranks, capture.UserID)
+		} else {
+			ranks[capture.UserID] = capture.Place
+		}
+	}
+	return ranks
 }
 
 func leaderboardPosition(r *redis.Client, mode string, user int) *int {

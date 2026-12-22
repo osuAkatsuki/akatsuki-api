@@ -69,7 +69,9 @@ func UserScoresBestGET(md common.MethodData) common.CodeMessager {
 	return scoresPuts(md, query, param, mode)
 }
 
-// UserScoresRecentGET retrieves an user's latest scores.
+// UserScoresRecentGET retrieves an user's latest scores. The index has them in
+// the order of their ids. Without FORCE INDEX, MySQL may choose another one and
+// read and sort all of the user's scores.
 func UserScoresRecentGET(md common.MethodData) common.CodeMessager {
 	cm, wc, param := whereClauseUser(md, "users")
 	if cm != nil {
@@ -92,7 +94,7 @@ func UserScoresRecentGET(md common.MethodData) common.CodeMessager {
 			beatmaps.song_name, beatmaps.ar, beatmaps.od,
 			beatmaps.max_combo AS beatmap_max_combo, beatmaps.hit_length, beatmaps.ranked,
 			beatmaps.ranked_status_freezed, beatmaps.latest_update
-		FROM scores
+		FROM scores FORCE INDEX (scores_idx_userid_play_mode)
 		INNER JOIN beatmaps ON beatmaps.beatmap_md5 = scores.beatmap_md5
 		INNER JOIN users ON users.id = scores.userid
 		AND %s

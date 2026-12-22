@@ -11,6 +11,7 @@ func TestAreMods(t *testing.T) {
 		relax       = 1 << 7
 		nightcore   = 1 << 9
 		perfect     = 1 << 14
+		mirror      = 1 << 30
 	)
 	cases := []struct {
 		name       string
@@ -23,6 +24,8 @@ func TestAreMods(t *testing.T) {
 		{"Nightcore is Double Time", hidden | doubleTime | nightcore, hidden | doubleTime, true},
 		{"Relax doesn't matter", relax | hidden, hidden, true},
 		{"Perfect doesn't matter", perfect | suddenDeath, 0, true},
+		{"Perfect with others", hidden | hardRock | perfect | suddenDeath, hidden | hardRock, true},
+		{"Mirror doesn't matter", hidden | mirror, hidden, true},
 		{"none", 0, 0, true},
 		{"none, but it has one", relax | hidden, 0, false},
 	}

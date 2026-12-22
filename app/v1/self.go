@@ -312,7 +312,6 @@ func resolveUserTitle(selected sql.NullString, eligible []eligibleTitle) userTit
 // UsersSelfSettingsGET allows to get "sensitive" information about the current user.
 func UsersSelfSettingsGET(md common.MethodData) common.CodeMessager {
 	var r userSettingsResponse
-	var ccb bool
 	var privileges uint64
 	var userTitleID sql.NullString
 	r.Code = 200
@@ -321,7 +320,7 @@ SELECT
 	id, username,
 	email, favourite_mode,
 	show_custom_badge, custom_badge_icon,
-	custom_badge_name, can_custom_badge,
+	custom_badge_name,
 	play_style, vanilla_pp_leaderboards,
 	leaderboard_size, accent_colour,
 	privileges, user_title
@@ -330,7 +329,7 @@ WHERE id = ?`, md.ID()).Scan(
 		&r.ID, &r.Username,
 		&r.Email, &r.FavouriteMode,
 		&r.CustomBadge.Show, &r.CustomBadge.Icon,
-		&r.CustomBadge.Name, &ccb,
+		&r.CustomBadge.Name,
 		&r.PlayStyle, &r.VanillaPPLeaderboards,
 		&r.LeaderboardSize, &r.AccentColour,
 		&privileges, &userTitleID,
@@ -339,7 +338,7 @@ WHERE id = ?`, md.ID()).Scan(
 		md.Err(err)
 		return Err500
 	}
-	if !ccb {
+	if common.UserPrivileges(privileges)&common.UserPrivilegeDonor == 0 {
 		r.CustomBadge = struct {
 			singleBadge
 			Show *bool `json:"show"`

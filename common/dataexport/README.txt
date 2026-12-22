@@ -15,6 +15,7 @@ ip_addresses.json           the IP addresses you used
 statistics.json             your statistics in each mode
 rank_history.json           your rank and pp over time
 achievements.json           your achievements
+dans.json                   the mania dans you earned or staff gave you
 speedruns.json              your speedruns
 scores_vanilla.json         your scores, also the failed ones
 scores_relax.json           your scores with Relax

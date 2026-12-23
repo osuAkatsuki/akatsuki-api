@@ -92,5 +92,8 @@ func queryManiaKeyRanks(md common.MethodData, userID int) ([]maniaKeyRank, error
 			AND (ahead.pp > player.pp OR (ahead.pp = player.pp AND ahead.id < player.id))
 		GROUP BY player.key_count
 		ORDER BY player.key_count`, activeSince, userID, activeSince)
-	return ranks, err
+	if err != nil {
+		return []maniaKeyRank{}, err
+	}
+	return ranks, nil
 }

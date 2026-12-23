@@ -10,7 +10,7 @@ const (
 	maniaKeyPlayersPerPage = 50
 	// Far more than there are, and few enough that the offset fits in a number.
 	maxManiaKeyPages = 10000
-	// Like the other leaderboards, this one leaves out who hasn't gained pp for this long.
+	// Like the leaderboard of all mania players, this one leaves out who hasn't gained pp in mania for this long.
 	activeOnLeaderboard = 60 * 24 * time.Hour
 )
 
@@ -53,7 +53,8 @@ func ManiaKeyLeaderboardGET(md common.MethodData) common.CodeMessager {
 		SELECT users.id, users.username, users.country, users.privileges, stats.pp, stats.avg_accuracy
 		FROM user_mania_key_stats stats
 		INNER JOIN users ON users.id = stats.user_id
-		WHERE stats.key_count = ? AND stats.pp > 0 AND stats.latest_pp_awarded > ?
+		INNER JOIN user_stats mania ON mania.user_id = stats.user_id AND mania.mode = 3
+		WHERE stats.key_count = ? AND stats.pp > 0 AND mania.latest_pp_awarded > ?
 			AND (users.privileges & 3) = 3 AND (? = '' OR users.country = ?)
 		ORDER BY stats.pp DESC, stats.user_id
 		LIMIT ?, ?`,

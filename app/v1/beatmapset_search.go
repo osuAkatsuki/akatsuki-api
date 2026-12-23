@@ -146,18 +146,39 @@ type beatmapsetSearch struct {
 //
 // What a player has played is joined as a list, or MySQL may look through all
 // their scores for each beatmap. Their index keeps it from reading failed ones.
+//
+// The last change is looked up for each beatmap, as a CTE would have to read the
+// changes of all beatmaps first, which takes about 0.25 seconds.
 const searchQuery = `
-	SELECT /*+ MAX_EXECUTION_TIME(3000) */
-		fitting.beatmapset_id,
-		SUM(fitting.play_count) AS play_count,
-		MAX(fitting.change_id) AS change_id,
-		MAX(IF(fitting.place = 1, fitting.beatmap_id, NULL)) AS beatmap_id,
-		MAX(IF(fitting.place = 1, fitting.mods, NULL)) AS mods,
-		MAX(IF(fitting.place = 1, fitting.pp, NULL)) AS pp,
-		MAX(IF(fitting.place = 1, fitting.stars, NULL)) AS stars,
-		MAX(IF(fitting.place = 1, fitting.popularity, NULL)) AS popularity,
-		COUNT(*) OVER () AS found
-	FROM (
+	WITH tagged AS (
+		SELECT beatmap_id, COUNT(*) AS tags, SUM(strength) AS strength
+		FROM beatmap_tags
+		WHERE tag_id IN (:tag_1, :tag_2, :tag_3) AND votes >= 2
+		GROUP BY beatmap_id
+	),
+	played AS (
+		SELECT beatmaps.beatmap_id
+		FROM scores FORCE INDEX (scores_idx_userid_play_mode_completed_pp)
+		JOIN beatmaps ON beatmaps.beatmap_md5 = scores.beatmap_md5
+		WHERE :not_played_by <> 0 AND :playstyle = 0
+			AND scores.userid = :not_played_by
+			AND scores.play_mode = :mode AND scores.completed = 3
+		UNION
+		SELECT beatmaps.beatmap_id
+		FROM scores_relax FORCE INDEX (scores_relax_idx_userid_play_mode_completed_pp)
+		JOIN beatmaps ON beatmaps.beatmap_md5 = scores_relax.beatmap_md5
+		WHERE :not_played_by <> 0 AND :playstyle = 1
+			AND scores_relax.userid = :not_played_by
+			AND scores_relax.play_mode = :mode AND scores_relax.completed = 3
+		UNION
+		SELECT beatmaps.beatmap_id
+		FROM scores_ap FORCE INDEX (scores_ap_idx_userid_play_mode_completed_pp)
+		JOIN beatmaps ON beatmaps.beatmap_md5 = scores_ap.beatmap_md5
+		WHERE :not_played_by <> 0 AND :playstyle = 2
+			AND scores_ap.userid = :not_played_by
+			AND scores_ap.play_mode = :mode AND scores_ap.completed = 3
+	),
+	fitting AS (
 		SELECT beatmaps.beatmapset_id, beatmaps.beatmap_id, beatmaps.playcount AS play_count,
 			last_change.id AS change_id,
 			beatmap_pp.mods, beatmap_pp.pp, beatmap_pp.stars, beatmap_pp.popularity,
@@ -171,12 +192,7 @@ const searchQuery = `
 			) AS place
 		FROM beatmap_pp
 		JOIN beatmaps IGNORE INDEX (mode, ranked) ON beatmaps.beatmap_id = beatmap_pp.beatmap_id
-		LEFT JOIN (
-			SELECT beatmap_id, COUNT(*) AS tags, SUM(strength) AS strength
-			FROM beatmap_tags
-			WHERE tag_id IN (:tag_1, :tag_2, :tag_3) AND votes >= 2
-			GROUP BY beatmap_id
-		) tagged ON tagged.beatmap_id = beatmap_pp.beatmap_id
+		LEFT JOIN tagged ON tagged.beatmap_id = beatmap_pp.beatmap_id
 		LEFT JOIN beatmap_status_changes last_change
 			ON :only_here
 			AND last_change.id = (
@@ -184,28 +200,7 @@ const searchQuery = `
 				WHERE beatmap_id = beatmaps.beatmap_id
 			)
 			AND last_change.status = beatmaps.ranked
-		LEFT JOIN (
-			SELECT beatmaps.beatmap_id
-			FROM scores FORCE INDEX (scores_idx_userid_play_mode_completed_pp)
-			JOIN beatmaps ON beatmaps.beatmap_md5 = scores.beatmap_md5
-			WHERE :not_played_by <> 0 AND :playstyle = 0
-				AND scores.userid = :not_played_by
-				AND scores.play_mode = :mode AND scores.completed = 3
-			UNION
-			SELECT beatmaps.beatmap_id
-			FROM scores_relax FORCE INDEX (scores_relax_idx_userid_play_mode_completed_pp)
-			JOIN beatmaps ON beatmaps.beatmap_md5 = scores_relax.beatmap_md5
-			WHERE :not_played_by <> 0 AND :playstyle = 1
-				AND scores_relax.userid = :not_played_by
-				AND scores_relax.play_mode = :mode AND scores_relax.completed = 3
-			UNION
-			SELECT beatmaps.beatmap_id
-			FROM scores_ap FORCE INDEX (scores_ap_idx_userid_play_mode_completed_pp)
-			JOIN beatmaps ON beatmaps.beatmap_md5 = scores_ap.beatmap_md5
-			WHERE :not_played_by <> 0 AND :playstyle = 2
-				AND scores_ap.userid = :not_played_by
-				AND scores_ap.play_mode = :mode AND scores_ap.completed = 3
-		) played ON played.beatmap_id = beatmap_pp.beatmap_id
+		LEFT JOIN played ON played.beatmap_id = beatmap_pp.beatmap_id
 		WHERE beatmap_pp.mode = :mode AND beatmaps.mode = :mode
 			AND beatmap_pp.playstyle = :playstyle
 			AND ((:usual_mods AND beatmap_pp.is_usual = 1) OR (NOT :usual_mods AND beatmap_pp.mods = :mods))
@@ -224,7 +219,18 @@ const searchQuery = `
 			AND (:word_5 = '%' OR beatmaps.search_text LIKE :word_5)
 			AND (:word_6 = '%' OR beatmaps.search_text LIKE :word_6)
 			AND (NOT :only_here OR beatmaps.ranked <> beatmaps.bancho_ranked_status)
-	) fitting
+	)
+	SELECT /*+ MAX_EXECUTION_TIME(3000) */
+		fitting.beatmapset_id,
+		SUM(fitting.play_count) AS play_count,
+		MAX(fitting.change_id) AS change_id,
+		MAX(IF(fitting.place = 1, fitting.beatmap_id, NULL)) AS beatmap_id,
+		MAX(IF(fitting.place = 1, fitting.mods, NULL)) AS mods,
+		MAX(IF(fitting.place = 1, fitting.pp, NULL)) AS pp,
+		MAX(IF(fitting.place = 1, fitting.stars, NULL)) AS stars,
+		MAX(IF(fitting.place = 1, fitting.popularity, NULL)) AS popularity,
+		COUNT(*) OVER () AS found
+	FROM fitting
 	GROUP BY fitting.beatmapset_id
 	ORDER BY
 		CASE :sort

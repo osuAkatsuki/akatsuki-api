@@ -9,7 +9,6 @@ import (
 
 	"github.com/osuAkatsuki/akatsuki-api/app"
 	"github.com/osuAkatsuki/akatsuki-api/common"
-	"github.com/valyala/fasthttp"
 
 	// Golint pls dont break balls
 	_ "github.com/go-sql-driver/mysql"
@@ -49,11 +48,7 @@ func main() {
 
 	engine := app.Start(db)
 
-	server := fasthttp.Server{
-		Handler:        engine.Handler,
-		HeaderReceived: app.RequestLimits,
-		ErrorHandler:   app.HandleBadRequest,
-	}
+	server := app.NewServer(engine.Handler)
 	err = server.ListenAndServe(fmt.Sprintf(":%d", settings.APP_PORT))
 	if err != nil {
 		slog.Error("Unable to start server", "error", err.Error())

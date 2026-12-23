@@ -141,6 +141,9 @@ type beatmapsetSearch struct {
 //
 // All it needs of a beatmap is in beatmaps_idx_search, which is why it looks up
 // the md5 separately. MySQL would prefer the ignored indexes, which are slower.
+//
+// What a player has played is joined as a list, or MySQL may look through all
+// their scores for each beatmap. Their index keeps it from reading failed ones.
 const searchQuery = `
 	SELECT /*+ MAX_EXECUTION_TIME(3000) */
 		fitting.beatmapset_id,
@@ -182,6 +185,28 @@ const searchQuery = `
 				WHERE beatmap_id = beatmaps.beatmap_id
 			)
 			AND last_change.status = beatmaps.ranked
+		LEFT JOIN (
+			SELECT beatmaps.beatmap_id
+			FROM scores FORCE INDEX (scores_idx_userid_play_mode_completed_pp)
+			JOIN beatmaps ON beatmaps.beatmap_md5 = scores.beatmap_md5
+			WHERE :not_played_by <> 0 AND :playstyle = 0
+				AND scores.userid = :not_played_by
+				AND scores.play_mode = :mode AND scores.completed = 3
+			UNION
+			SELECT beatmaps.beatmap_id
+			FROM scores_relax FORCE INDEX (scores_relax_idx_userid_play_mode_completed_pp)
+			JOIN beatmaps ON beatmaps.beatmap_md5 = scores_relax.beatmap_md5
+			WHERE :not_played_by <> 0 AND :playstyle = 1
+				AND scores_relax.userid = :not_played_by
+				AND scores_relax.play_mode = :mode AND scores_relax.completed = 3
+			UNION
+			SELECT beatmaps.beatmap_id
+			FROM scores_ap FORCE INDEX (scores_ap_idx_userid_play_mode_completed_pp)
+			JOIN beatmaps ON beatmaps.beatmap_md5 = scores_ap.beatmap_md5
+			WHERE :not_played_by <> 0 AND :playstyle = 2
+				AND scores_ap.userid = :not_played_by
+				AND scores_ap.play_mode = :mode AND scores_ap.completed = 3
+		) played ON played.beatmap_id = beatmap_pp.beatmap_id
 		WHERE beatmap_pp.mode = :mode AND beatmaps.mode = :mode
 			AND beatmap_pp.playstyle = :playstyle
 			AND ((:usual_mods AND beatmap_pp.is_usual = 1) OR (NOT :usual_mods AND beatmap_pp.mods = :mods))
@@ -194,30 +219,7 @@ const searchQuery = `
 			AND beatmaps.ranked IN (IF(:loved, 5, 2), IF(:loved, 5, 3))
 			AND beatmaps.hit_length / IF(beatmap_pp.mods & 64, 1.5, 1) BETWEEN :min_length AND :max_length
 			AND beatmaps.bpm * IF(beatmap_pp.mods & 64, 1.5, 1) BETWEEN :min_bpm AND :max_bpm
-			AND NOT EXISTS (
-				SELECT 1 FROM beatmaps played
-				JOIN scores ON scores.beatmap_md5 = played.beatmap_md5
-				WHERE :not_played_by <> 0 AND :playstyle = 0
-					AND played.beatmap_id = beatmap_pp.beatmap_id
-					AND scores.play_mode = :mode AND scores.completed = 3
-					AND scores.userid = :not_played_by
-			)
-			AND NOT EXISTS (
-				SELECT 1 FROM beatmaps played
-				JOIN scores_relax ON scores_relax.beatmap_md5 = played.beatmap_md5
-				WHERE :not_played_by <> 0 AND :playstyle = 1
-					AND played.beatmap_id = beatmap_pp.beatmap_id
-					AND scores_relax.play_mode = :mode AND scores_relax.completed = 3
-					AND scores_relax.userid = :not_played_by
-			)
-			AND NOT EXISTS (
-				SELECT 1 FROM beatmaps played
-				JOIN scores_ap ON scores_ap.beatmap_md5 = played.beatmap_md5
-				WHERE :not_played_by <> 0 AND :playstyle = 2
-					AND played.beatmap_id = beatmap_pp.beatmap_id
-					AND scores_ap.play_mode = :mode AND scores_ap.completed = 3
-					AND scores_ap.userid = :not_played_by
-			)
+			AND played.beatmap_id IS NULL
 			AND (:word_1 = '%' OR beatmaps.search_text LIKE :word_1)
 			AND (:word_2 = '%' OR beatmaps.search_text LIKE :word_2)
 			AND (:word_3 = '%' OR beatmaps.search_text LIKE :word_3)

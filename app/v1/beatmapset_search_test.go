@@ -151,6 +151,21 @@ func TestBeatmapsetSearchFindsEverySetOnlyWithoutLimits(t *testing.T) {
 	}
 }
 
+func TestBeatmapsetSearchIsRememberedWithoutSecrets(t *testing.T) {
+	key := searchFor(t, map[string]string{"mode": "3"}).cacheKey()
+	if key == "" || key == searchFor(t, map[string]string{"mode": "1"}).cacheKey() {
+		t.Errorf("another search has the same key: %q", key)
+	}
+	if other := searchFor(t, map[string]string{"mode": "3", "k": "secret", "x": "1"}).cacheKey(); other != key {
+		t.Errorf("something else in the address changes the key: %q", other)
+	}
+	for name, value := range map[string]string{"q": "xi", "not_played": "1"} {
+		if key := searchFor(t, map[string]string{name: value}).cacheKey(); key != "" {
+			t.Errorf("%s=%s is remembered as %q", name, value, key)
+		}
+	}
+}
+
 func TestBeatmapsetSearchRefuses(t *testing.T) {
 	for name, value := range map[string]string{
 		"mode": "4", "status": "pending", "sort": "random", "min_stars": "many", "max_stars": "NaN",

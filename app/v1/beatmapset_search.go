@@ -2,6 +2,7 @@ package v1
 
 import (
 	"encoding/json"
+	"fmt"
 	"math"
 	"strconv"
 	"strings"
@@ -648,6 +649,16 @@ func beatmapsetSearchFromQuery(player int, query func(string) string) (beatmapse
 	return s, nil
 }
 
+// cacheKey returns where the answer is remembered for a moment, or nothing if it
+// isn't. Those without a text are what most visitors see, and take the longest.
+// It only has what was understood of the request, which may also have a token.
+func (s beatmapsetSearch) cacheKey() string {
+	if s.Word1 != "%" || s.NotPlayedBy != 0 {
+		return ""
+	}
+	return fmt.Sprintf("api:beatmapset_search:%+v", s)
+}
+
 // BeatmapsetSearchGET returns the beatmapsets with ranked or loved
 // difficulties that fit what somebody is looking for.
 func BeatmapsetSearchGET(md common.MethodData) common.CodeMessager {
@@ -657,10 +668,8 @@ func BeatmapsetSearchGET(md common.MethodData) common.CodeMessager {
 	}
 	resp := beatmapsetSearchResponse{ResponseBase: common.ResponseBase{Code: 200}}
 
-	// Those without a text are what most visitors see, and take the longest.
-	cacheKey := ""
-	if md.Query("q") == "" && search.NotPlayedBy == 0 {
-		cacheKey = "api:beatmapset_search:" + string(md.Ctx.QueryArgs().QueryString())
+	cacheKey := search.cacheKey()
+	if cacheKey != "" {
 		if cached, err := md.R.Get(cacheKey).Bytes(); err == nil && json.Unmarshal(cached, &resp) == nil {
 			return resp
 		}

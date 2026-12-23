@@ -24,11 +24,11 @@ type foundDifficulty struct {
 	// Stars is null if it isn't known yet.
 	Stars  *float64 `json:"stars"`
 	Status int      `json:"status"`
-	// OsuStatus is null if it isn't known.
-	OsuStatus *int `json:"osu_status"`
-	BPM       int  `json:"bpm"`
-	HitLength int  `json:"hit_length"`
-	PlayCount int  `json:"play_count"`
+	// OsuStatus is -1 if osu! no longer has it.
+	OsuStatus int `json:"osu_status"`
+	BPM       int `json:"bpm"`
+	HitLength int `json:"hit_length"`
+	PlayCount int `json:"play_count"`
 }
 
 type foundBeatmapset struct {
@@ -108,6 +108,8 @@ type beatmapsetSearch struct {
 	Tag1 int `db:"tag_1"`
 	Tag2 int `db:"tag_2"`
 	Tag3 int `db:"tag_3"`
+	// TagCount is how many of them are set. No two are the same.
+	TagCount int `db:"tag_count"`
 	// NotPlayedBy leaves out what this player has a score on. 0 is for nobody.
 	NotPlayedBy int `db:"not_played_by"`
 	// AnyStars also finds those whose stars aren't known.
@@ -144,40 +146,53 @@ type beatmapsetSearch struct {
 //
 // What a player has played is joined as a list, or MySQL may look through all
 // their scores for each beatmap. Their index keeps it from reading failed ones.
+//
+// The last change is looked up for each beatmap, as a CTE would have to read the
+// changes of all beatmaps first, which takes about 0.25 seconds.
 const searchQuery = `
-	SELECT /*+ MAX_EXECUTION_TIME(3000) */
-		fitting.beatmapset_id,
-		SUM(fitting.play_count) AS play_count,
-		MAX(fitting.change_id) AS change_id,
-		MAX(IF(fitting.place = 1, fitting.beatmap_id, NULL)) AS beatmap_id,
-		MAX(IF(fitting.place = 1, fitting.mods, NULL)) AS mods,
-		MAX(IF(fitting.place = 1, fitting.pp, NULL)) AS pp,
-		MAX(IF(fitting.place = 1, fitting.stars, NULL)) AS stars,
-		MAX(IF(fitting.place = 1, fitting.popularity, NULL)) AS popularity,
-		COUNT(*) OVER () AS found
-	FROM (
+	WITH tagged AS (
+		SELECT beatmap_id, COUNT(*) AS tags, SUM(strength) AS strength
+		FROM beatmap_tags
+		WHERE tag_id IN (:tag_1, :tag_2, :tag_3) AND votes >= 2
+		GROUP BY beatmap_id
+	),
+	played AS (
+		SELECT beatmaps.beatmap_id
+		FROM scores FORCE INDEX (scores_idx_userid_play_mode_completed_pp)
+		JOIN beatmaps ON beatmaps.beatmap_md5 = scores.beatmap_md5
+		WHERE :not_played_by <> 0 AND :playstyle = 0
+			AND scores.userid = :not_played_by
+			AND scores.play_mode = :mode AND scores.completed = 3
+		UNION
+		SELECT beatmaps.beatmap_id
+		FROM scores_relax FORCE INDEX (scores_relax_idx_userid_play_mode_completed_pp)
+		JOIN beatmaps ON beatmaps.beatmap_md5 = scores_relax.beatmap_md5
+		WHERE :not_played_by <> 0 AND :playstyle = 1
+			AND scores_relax.userid = :not_played_by
+			AND scores_relax.play_mode = :mode AND scores_relax.completed = 3
+		UNION
+		SELECT beatmaps.beatmap_id
+		FROM scores_ap FORCE INDEX (scores_ap_idx_userid_play_mode_completed_pp)
+		JOIN beatmaps ON beatmaps.beatmap_md5 = scores_ap.beatmap_md5
+		WHERE :not_played_by <> 0 AND :playstyle = 2
+			AND scores_ap.userid = :not_played_by
+			AND scores_ap.play_mode = :mode AND scores_ap.completed = 3
+	),
+	fitting AS (
 		SELECT beatmaps.beatmapset_id, beatmaps.beatmap_id, beatmaps.playcount AS play_count,
 			last_change.id AS change_id,
 			beatmap_pp.mods, beatmap_pp.pp, beatmap_pp.stars, beatmap_pp.popularity,
-			COALESCE(tag_1.strength, 0) + COALESCE(tag_2.strength, 0) + COALESCE(tag_3.strength, 0) AS tag_match,
+			tagged.strength AS tag_match,
 			ROW_NUMBER() OVER (
 				PARTITION BY beatmaps.beatmapset_id
 				ORDER BY
-					IF(:sort = 'match', COALESCE(tag_1.strength, 0) + COALESCE(tag_2.strength, 0) + COALESCE(tag_3.strength, 0), 0) DESC,
+					IF(:sort = 'match', tagged.strength, 0) DESC,
 					IF(:sort = 'pp', beatmap_pp.pp, beatmap_pp.popularity) DESC,
 					beatmap_pp.pp DESC, beatmap_pp.stars DESC, beatmap_pp.beatmap_id
 			) AS place
 		FROM beatmap_pp
 		JOIN beatmaps IGNORE INDEX (mode, ranked) ON beatmaps.beatmap_id = beatmap_pp.beatmap_id
-		LEFT JOIN beatmap_tags tag_1
-			ON :tag_1 <> 0 AND tag_1.tag_id = :tag_1
-			AND tag_1.beatmap_id = beatmap_pp.beatmap_id AND tag_1.votes >= 2
-		LEFT JOIN beatmap_tags tag_2
-			ON :tag_2 <> 0 AND tag_2.tag_id = :tag_2
-			AND tag_2.beatmap_id = beatmap_pp.beatmap_id AND tag_2.votes >= 2
-		LEFT JOIN beatmap_tags tag_3
-			ON :tag_3 <> 0 AND tag_3.tag_id = :tag_3
-			AND tag_3.beatmap_id = beatmap_pp.beatmap_id AND tag_3.votes >= 2
+		LEFT JOIN tagged ON tagged.beatmap_id = beatmap_pp.beatmap_id
 		LEFT JOIN beatmap_status_changes last_change
 			ON :only_here
 			AND last_change.id = (
@@ -185,37 +200,14 @@ const searchQuery = `
 				WHERE beatmap_id = beatmaps.beatmap_id
 			)
 			AND last_change.status = beatmaps.ranked
-		LEFT JOIN (
-			SELECT beatmaps.beatmap_id
-			FROM scores FORCE INDEX (scores_idx_userid_play_mode_completed_pp)
-			JOIN beatmaps ON beatmaps.beatmap_md5 = scores.beatmap_md5
-			WHERE :not_played_by <> 0 AND :playstyle = 0
-				AND scores.userid = :not_played_by
-				AND scores.play_mode = :mode AND scores.completed = 3
-			UNION
-			SELECT beatmaps.beatmap_id
-			FROM scores_relax FORCE INDEX (scores_relax_idx_userid_play_mode_completed_pp)
-			JOIN beatmaps ON beatmaps.beatmap_md5 = scores_relax.beatmap_md5
-			WHERE :not_played_by <> 0 AND :playstyle = 1
-				AND scores_relax.userid = :not_played_by
-				AND scores_relax.play_mode = :mode AND scores_relax.completed = 3
-			UNION
-			SELECT beatmaps.beatmap_id
-			FROM scores_ap FORCE INDEX (scores_ap_idx_userid_play_mode_completed_pp)
-			JOIN beatmaps ON beatmaps.beatmap_md5 = scores_ap.beatmap_md5
-			WHERE :not_played_by <> 0 AND :playstyle = 2
-				AND scores_ap.userid = :not_played_by
-				AND scores_ap.play_mode = :mode AND scores_ap.completed = 3
-		) played ON played.beatmap_id = beatmap_pp.beatmap_id
+		LEFT JOIN played ON played.beatmap_id = beatmap_pp.beatmap_id
 		WHERE beatmap_pp.mode = :mode AND beatmaps.mode = :mode
 			AND beatmap_pp.playstyle = :playstyle
 			AND ((:usual_mods AND beatmap_pp.is_usual = 1) OR (NOT :usual_mods AND beatmap_pp.mods = :mods))
 			AND (:any_pp OR beatmap_pp.pp BETWEEN :min_pp AND :max_pp)
 			AND (:any_stars OR beatmap_pp.stars BETWEEN :min_stars AND :max_stars)
-			AND (:tag_1 = 0 OR tag_1.beatmap_id IS NOT NULL)
-			AND (:tag_2 = 0 OR tag_2.beatmap_id IS NOT NULL)
-			AND (:tag_3 = 0 OR tag_3.beatmap_id IS NOT NULL)
-			AND beatmap_pp.best_plays >= IF(:word_1 = '%' AND (:sort = 'pp' OR (:sort = 'popular' AND :tag_1 = 0)), 1, 0)
+			AND (:tag_count = 0 OR tagged.tags = :tag_count)
+			AND beatmap_pp.best_plays >= IF(:word_1 = '%' AND (:sort = 'pp' OR (:sort = 'popular' AND :tag_count = 0)), 1, 0)
 			AND beatmaps.ranked IN (IF(:loved, 5, 2), IF(:loved, 5, 3))
 			AND beatmaps.hit_length / IF(beatmap_pp.mods & 64, 1.5, 1) BETWEEN :min_length AND :max_length
 			AND beatmaps.bpm * IF(beatmap_pp.mods & 64, 1.5, 1) BETWEEN :min_bpm AND :max_bpm
@@ -226,14 +218,19 @@ const searchQuery = `
 			AND (:word_4 = '%' OR beatmaps.search_text LIKE :word_4)
 			AND (:word_5 = '%' OR beatmaps.search_text LIKE :word_5)
 			AND (:word_6 = '%' OR beatmaps.search_text LIKE :word_6)
-			AND (
-				NOT :only_here
-				OR IF(beatmaps.ranked = 3, 2, beatmaps.ranked)
-					<> IF(beatmaps.bancho_ranked_status = 3, 2, beatmaps.bancho_ranked_status)
-				-- Nobody knows what it is on osu!, but one of our nominators gave it this one.
-				OR (beatmaps.bancho_ranked_status IS NULL AND last_change.id IS NOT NULL)
-			)
-	) fitting
+			AND (NOT :only_here OR beatmaps.ranked <> beatmaps.bancho_ranked_status)
+	)
+	SELECT /*+ MAX_EXECUTION_TIME(3000) */
+		fitting.beatmapset_id,
+		SUM(fitting.play_count) AS play_count,
+		MAX(fitting.change_id) AS change_id,
+		MAX(IF(fitting.place = 1, fitting.beatmap_id, NULL)) AS beatmap_id,
+		MAX(IF(fitting.place = 1, fitting.mods, NULL)) AS mods,
+		MAX(IF(fitting.place = 1, fitting.pp, NULL)) AS pp,
+		MAX(IF(fitting.place = 1, fitting.stars, NULL)) AS stars,
+		MAX(IF(fitting.place = 1, fitting.popularity, NULL)) AS popularity,
+		COUNT(*) OVER () AS found
+	FROM fitting
 	GROUP BY fitting.beatmapset_id
 	ORDER BY
 		CASE :sort
@@ -265,13 +262,7 @@ const everySetQuery = `
 		AND last_change.status = beatmaps.ranked
 	WHERE beatmaps.mode = :mode
 		AND beatmaps.ranked IN (IF(:loved, 5, 2), IF(:loved, 5, 3))
-		AND (
-			NOT :only_here
-			OR IF(beatmaps.ranked = 3, 2, beatmaps.ranked)
-				<> IF(beatmaps.bancho_ranked_status = 3, 2, beatmaps.bancho_ranked_status)
-			-- Nobody knows what it is on osu!, but one of our nominators gave it this one.
-			OR (beatmaps.bancho_ranked_status IS NULL AND last_change.id IS NOT NULL)
-		)
+		AND (NOT :only_here OR beatmaps.ranked <> beatmaps.bancho_ranked_status)
 	GROUP BY beatmaps.beatmapset_id
 	ORDER BY
 		IF(:sort = 'plays', SUM(beatmaps.playcount), MAX(last_change.id)) DESC,
@@ -289,21 +280,10 @@ const usualPicksQuery = `
 	LEFT JOIN beatmap_pp
 		ON beatmap_pp.beatmap_id = beatmaps.beatmap_id
 		AND beatmap_pp.playstyle = :playstyle AND beatmap_pp.is_usual = 1
-	LEFT JOIN beatmap_status_changes last_change
-		ON last_change.id = (
-			SELECT MAX(id) FROM beatmap_status_changes
-			WHERE beatmap_id = beatmaps.beatmap_id
-		)
-		AND last_change.status = beatmaps.ranked
 	WHERE beatmaps.beatmapset_id IN (:sets)
 		AND beatmaps.mode = :mode
 		AND beatmaps.ranked IN (IF(:loved, 5, 2), IF(:loved, 5, 3))
-		AND (
-			NOT :only_here
-			OR IF(beatmaps.ranked = 3, 2, beatmaps.ranked)
-				<> IF(beatmaps.bancho_ranked_status = 3, 2, beatmaps.bancho_ranked_status)
-			OR (beatmaps.bancho_ranked_status IS NULL AND last_change.id IS NOT NULL)
-		)
+		AND (NOT :only_here OR beatmaps.ranked <> beatmaps.bancho_ranked_status)
 	ORDER BY popularity DESC, pp DESC, stars DESC, beatmaps.beatmap_id`
 
 type foundSet struct {
@@ -333,21 +313,13 @@ const difficultiesQuery = `
 			WHERE beatmap_id = beatmaps.beatmap_id
 		)
 		AND last_change.status = beatmaps.ranked
-		AND NOT (
-			IF(beatmaps.ranked = 3, 2, beatmaps.ranked)
-			<=> IF(beatmaps.bancho_ranked_status = 3, 2, beatmaps.bancho_ranked_status)
-		)
+		AND beatmaps.ranked <> beatmaps.bancho_ranked_status
 	LEFT JOIN users
 		ON users.id = last_change.user_id AND users.privileges & 1 = 1
 	WHERE beatmaps.beatmapset_id IN (?)
 		AND beatmaps.mode = ?
 		AND beatmaps.ranked IN (2, 3, 5)
-		AND (
-			NOT ?
-			OR IF(beatmaps.ranked = 3, 2, beatmaps.ranked)
-				<> IF(beatmaps.bancho_ranked_status = 3, 2, beatmaps.bancho_ranked_status)
-			OR last_change.id IS NOT NULL
-		)
+		AND (NOT ? OR beatmaps.ranked <> beatmaps.bancho_ranked_status)
 	ORDER BY without_mods.stars, beatmaps.beatmap_id`
 
 type difficultyRow struct {
@@ -357,7 +329,7 @@ type difficultyRow struct {
 	FileName     string   `db:"file_name"`
 	Creator      string   `db:"creator"`
 	Status       int      `db:"ranked"`
-	OsuStatus    *int     `db:"bancho_ranked_status"`
+	OsuStatus    int      `db:"bancho_ranked_status"`
 	Stars        *float64 `db:"stars"`
 	BPM          int      `db:"bpm"`
 	HitLength    int      `db:"hit_length"`
@@ -389,7 +361,7 @@ func (s beatmapsetSearch) findsEverySet() bool {
 		s.UsualMods && s.AnyPP && s.AnyStars &&
 		s.MinLength <= 0 && s.MaxLength == math.MaxFloat32 &&
 		s.MinBPM <= 0 && s.MaxBPM == math.MaxFloat32 &&
-		s.Tag1 == 0 && s.NotPlayedBy == 0 && s.Word1 == "%"
+		s.TagCount == 0 && s.NotPlayedBy == 0 && s.Word1 == "%"
 }
 
 func findSets(db *sqlx.DB, search beatmapsetSearch) ([]foundSet, error) {
@@ -619,7 +591,11 @@ func beatmapsetSearchFromQuery(player int, query func(string) string) (beatmapse
 		if err != nil || id < 1 || i >= 3 {
 			return s, common.Refuse(400, "wrong_tags", "The tags have to be the ids of at most three.")
 		}
-		*[]*int{&s.Tag1, &s.Tag2, &s.Tag3}[i] = id
+		if id == s.Tag1 || id == s.Tag2 {
+			continue
+		}
+		*[]*int{&s.Tag1, &s.Tag2, &s.Tag3}[s.TagCount] = id
+		s.TagCount++
 	}
 	switch query("status") {
 	case "", "ranked":
@@ -633,7 +609,7 @@ func beatmapsetSearchFromQuery(player int, query func(string) string) (beatmapse
 	case "newest", "plays":
 		s.Sort = sort
 	case "match":
-		if s.Tag1 == 0 {
+		if s.TagCount == 0 {
 			return s, common.Refuse(400, "wrong_sort", "Only a search for tags can be sorted by how well they fit.")
 		}
 		s.Sort = sort

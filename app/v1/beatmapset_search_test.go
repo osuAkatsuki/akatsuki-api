@@ -122,6 +122,10 @@ func TestBeatmapsetSearchTakesTags(t *testing.T) {
 	if got := [3]int{s.Tag1, s.Tag2, s.Tag3}; got != [3]int{15, 34, 0} || s.Sort != "match" {
 		t.Errorf("looks for the tags %v, sorted by %s", got, s.Sort)
 	}
+	s = searchFor(t, map[string]string{"tags": "15,15,34"})
+	if got := [3]int{s.Tag1, s.Tag2, s.Tag3}; got != [3]int{15, 34, 0} || s.TagCount != 2 {
+		t.Errorf("a repeated tag: looks for %d tags, %v", s.TagCount, got)
+	}
 }
 
 // Finding every set doesn't look at the difficulties, so anything that limits

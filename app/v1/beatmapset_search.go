@@ -2,7 +2,6 @@ package v1
 
 import (
 	"encoding/json"
-	"fmt"
 	"math"
 	"strconv"
 	"strings"
@@ -48,6 +47,24 @@ type foundBeatmapset struct {
 	// Difficulties are those of the mode, from easy to hard, also those that
 	// the text, the status or the stars don't fit.
 	Difficulties []foundDifficulty `json:"difficulties"`
+	Pick         pick              `json:"pick"`
+}
+
+// pick is the difficulty of a set, with mods, that fits best what somebody
+// searches for.
+type pick struct {
+	BeatmapID int `json:"beatmap_id" db:"beatmap_id"`
+	Mods      int `json:"mods" db:"mods"`
+	// PP is for a play with 98% accuracy and without misses. It's null for
+	// loved beatmaps, and for those that it isn't known of.
+	PP *float64 `json:"pp" db:"pp"`
+	// Stars are those with the mods. They're null if they aren't known.
+	Stars *float64 `json:"stars" db:"stars"`
+	// Popularity is the share of active players who have it among their 50 best
+	// plays with these mods.
+	Popularity float64 `json:"popularity" db:"popularity"`
+	// Tags are those that players on osu! gave the difficulty, the most votes first.
+	Tags []tagOfBeatmap `json:"tags" db:"-"`
 }
 
 type beatmapsetSearchResponse struct {
@@ -70,8 +87,28 @@ type beatmapsetSearch struct {
 	Mode int `db:"mode"`
 	// OnlyHere leaves out those that have the same status on osu!.
 	OnlyHere bool `db:"only_here"`
-	// Status is 0 for any.
-	Status int `db:"status"`
+	// Loved finds loved beatmaps instead of ranked ones.
+	Loved bool `db:"loved"`
+	// Playstyle is 0 for vanilla, 1 for relax and 2 for autopilot.
+	Playstyle int `db:"playstyle"`
+	// UsualMods takes each beatmap with the mods that most players farm it
+	// with, or without mods if nobody does.
+	UsualMods bool    `db:"usual_mods"`
+	Mods      int     `db:"mods"`
+	AnyPP     bool    `db:"any_pp"`
+	MinPP     float64 `db:"min_pp"`
+	MaxPP     float64 `db:"max_pp"`
+	// The length in seconds and the BPM are those with the mods.
+	MinLength float64 `db:"min_length"`
+	MaxLength float64 `db:"max_length"`
+	MinBPM    float64 `db:"min_bpm"`
+	MaxBPM    float64 `db:"max_bpm"`
+	// Each tag has to be on the difficulty. 0 is for none. The first ones are set first.
+	Tag1 int `db:"tag_1"`
+	Tag2 int `db:"tag_2"`
+	Tag3 int `db:"tag_3"`
+	// NotPlayedBy leaves out what this player has a score on. 0 is for nobody.
+	NotPlayedBy int `db:"not_played_by"`
 	// AnyStars also finds those whose stars aren't known.
 	AnyStars bool    `db:"any_stars"`
 	MinStars float64 `db:"min_stars"`
@@ -84,20 +121,132 @@ type beatmapsetSearch struct {
 	Word4 string `db:"word_4"`
 	Word5 string `db:"word_5"`
 	Word6 string `db:"word_6"`
-	// Sort is newest, plays or stars.
+	// Sort is popular, pp, newest, plays, or match for how well the tags fit.
 	Sort   string `db:"sort"`
 	Offset int    `db:"offset"`
 	Length int    `db:"length"`
 }
 
-// searchQuery finds the sets with a difficulty that fits everything. The index
-// has all that it reads of `beatmaps`, because reading the rows would take
-// seconds. The time limit, in milliseconds, keeps a search from slowing down
-// the game. Approved is the same as ranked, except for its name.
+// searchQuery finds the sets with a difficulty that fits everything. The time
+// limit, in milliseconds, keeps a search from slowing down the game. Approved is
+// the same as ranked, except for its name.
+//
+// Sorted by how many farm them or by pp, and without a text, it only looks at
+// what somebody has among their best plays: that's a small part, and without the
+// beatmaps that give thousands of pp because nobody can play them.
 //
 // Newer sets have higher ids. That's also the only thing that says how new
 // those are that osu! ranked or loved.
+//
+// All it needs of a beatmap is in beatmaps_idx_search, which is why it looks up
+// the md5 separately. MySQL would prefer the ignored indexes, which are slower.
 const searchQuery = `
+	SELECT /*+ MAX_EXECUTION_TIME(3000) */
+		fitting.beatmapset_id,
+		SUM(fitting.play_count) AS play_count,
+		MAX(fitting.change_id) AS change_id,
+		MAX(IF(fitting.place = 1, fitting.beatmap_id, NULL)) AS beatmap_id,
+		MAX(IF(fitting.place = 1, fitting.mods, NULL)) AS mods,
+		MAX(IF(fitting.place = 1, fitting.pp, NULL)) AS pp,
+		MAX(IF(fitting.place = 1, fitting.stars, NULL)) AS stars,
+		MAX(IF(fitting.place = 1, fitting.popularity, NULL)) AS popularity,
+		COUNT(*) OVER () AS found
+	FROM (
+		SELECT beatmaps.beatmapset_id, beatmaps.beatmap_id, beatmaps.playcount AS play_count,
+			last_change.id AS change_id,
+			beatmap_pp.mods, beatmap_pp.pp, beatmap_pp.stars, beatmap_pp.popularity,
+			COALESCE(tag_1.strength, 0) + COALESCE(tag_2.strength, 0) + COALESCE(tag_3.strength, 0) AS tag_match,
+			ROW_NUMBER() OVER (
+				PARTITION BY beatmaps.beatmapset_id
+				ORDER BY
+					IF(:sort = 'match', COALESCE(tag_1.strength, 0) + COALESCE(tag_2.strength, 0) + COALESCE(tag_3.strength, 0), 0) DESC,
+					IF(:sort = 'pp', beatmap_pp.pp, beatmap_pp.popularity) DESC,
+					beatmap_pp.pp DESC, beatmap_pp.stars DESC, beatmap_pp.beatmap_id
+			) AS place
+		FROM beatmap_pp
+		JOIN beatmaps IGNORE INDEX (mode, ranked) ON beatmaps.beatmap_id = beatmap_pp.beatmap_id
+		LEFT JOIN beatmap_tags tag_1
+			ON :tag_1 <> 0 AND tag_1.tag_id = :tag_1
+			AND tag_1.beatmap_id = beatmap_pp.beatmap_id AND tag_1.votes >= 2
+		LEFT JOIN beatmap_tags tag_2
+			ON :tag_2 <> 0 AND tag_2.tag_id = :tag_2
+			AND tag_2.beatmap_id = beatmap_pp.beatmap_id AND tag_2.votes >= 2
+		LEFT JOIN beatmap_tags tag_3
+			ON :tag_3 <> 0 AND tag_3.tag_id = :tag_3
+			AND tag_3.beatmap_id = beatmap_pp.beatmap_id AND tag_3.votes >= 2
+		LEFT JOIN beatmap_status_changes last_change
+			ON :only_here
+			AND last_change.id = (
+				SELECT MAX(id) FROM beatmap_status_changes
+				WHERE beatmap_id = beatmaps.beatmap_id
+			)
+			AND last_change.status = beatmaps.ranked
+		WHERE beatmap_pp.mode = :mode AND beatmaps.mode = :mode
+			AND beatmap_pp.playstyle = :playstyle
+			AND ((:usual_mods AND beatmap_pp.is_usual = 1) OR (NOT :usual_mods AND beatmap_pp.mods = :mods))
+			AND (:any_pp OR beatmap_pp.pp BETWEEN :min_pp AND :max_pp)
+			AND (:any_stars OR beatmap_pp.stars BETWEEN :min_stars AND :max_stars)
+			AND (:tag_1 = 0 OR tag_1.beatmap_id IS NOT NULL)
+			AND (:tag_2 = 0 OR tag_2.beatmap_id IS NOT NULL)
+			AND (:tag_3 = 0 OR tag_3.beatmap_id IS NOT NULL)
+			AND beatmap_pp.best_plays >= IF(:word_1 = '%' AND (:sort = 'pp' OR (:sort = 'popular' AND :tag_1 = 0)), 1, 0)
+			AND beatmaps.ranked IN (IF(:loved, 5, 2), IF(:loved, 5, 3))
+			AND beatmaps.hit_length / IF(beatmap_pp.mods & 64, 1.5, 1) BETWEEN :min_length AND :max_length
+			AND beatmaps.bpm * IF(beatmap_pp.mods & 64, 1.5, 1) BETWEEN :min_bpm AND :max_bpm
+			AND NOT EXISTS (
+				SELECT 1 FROM beatmaps played
+				JOIN scores ON scores.beatmap_md5 = played.beatmap_md5
+				WHERE :not_played_by <> 0 AND :playstyle = 0
+					AND played.beatmap_id = beatmap_pp.beatmap_id
+					AND scores.play_mode = :mode AND scores.completed = 3
+					AND scores.userid = :not_played_by
+			)
+			AND NOT EXISTS (
+				SELECT 1 FROM beatmaps played
+				JOIN scores_relax ON scores_relax.beatmap_md5 = played.beatmap_md5
+				WHERE :not_played_by <> 0 AND :playstyle = 1
+					AND played.beatmap_id = beatmap_pp.beatmap_id
+					AND scores_relax.play_mode = :mode AND scores_relax.completed = 3
+					AND scores_relax.userid = :not_played_by
+			)
+			AND NOT EXISTS (
+				SELECT 1 FROM beatmaps played
+				JOIN scores_ap ON scores_ap.beatmap_md5 = played.beatmap_md5
+				WHERE :not_played_by <> 0 AND :playstyle = 2
+					AND played.beatmap_id = beatmap_pp.beatmap_id
+					AND scores_ap.play_mode = :mode AND scores_ap.completed = 3
+					AND scores_ap.userid = :not_played_by
+			)
+			AND (:word_1 = '%' OR beatmaps.search_text LIKE :word_1)
+			AND (:word_2 = '%' OR beatmaps.search_text LIKE :word_2)
+			AND (:word_3 = '%' OR beatmaps.search_text LIKE :word_3)
+			AND (:word_4 = '%' OR beatmaps.search_text LIKE :word_4)
+			AND (:word_5 = '%' OR beatmaps.search_text LIKE :word_5)
+			AND (:word_6 = '%' OR beatmaps.search_text LIKE :word_6)
+			AND (
+				NOT :only_here
+				OR IF(beatmaps.ranked = 3, 2, beatmaps.ranked)
+					<> IF(beatmaps.bancho_ranked_status = 3, 2, beatmaps.bancho_ranked_status)
+				-- Nobody knows what it is on osu!, but one of our nominators gave it this one.
+				OR (beatmaps.bancho_ranked_status IS NULL AND last_change.id IS NOT NULL)
+			)
+	) fitting
+	GROUP BY fitting.beatmapset_id
+	ORDER BY
+		CASE :sort
+			WHEN 'popular' THEN MAX(fitting.popularity)
+			WHEN 'pp' THEN MAX(fitting.pp)
+			WHEN 'match' THEN MAX(fitting.tag_match)
+			WHEN 'plays' THEN SUM(fitting.play_count)
+			ELSE MAX(fitting.change_id)
+		END DESC,
+		fitting.beatmapset_id DESC
+	LIMIT :offset, :length`
+
+// everySetQuery finds the same as searchQuery when nothing limits which
+// difficulties fit. Most visitors who sort by newest or plays want that. It's
+// all in one index, and so many times faster than looking at every difficulty.
+const everySetQuery = `
 	SELECT /*+ MAX_EXECUTION_TIME(3000) */
 		beatmaps.beatmapset_id,
 		SUM(beatmaps.playcount) AS play_count,
@@ -112,19 +261,7 @@ const searchQuery = `
 		)
 		AND last_change.status = beatmaps.ranked
 	WHERE beatmaps.mode = :mode
-		AND beatmaps.ranked IN (2, 3, 5)
-		AND (
-			:status = 0
-			OR beatmaps.ranked = :status
-			OR (:status = 2 AND beatmaps.ranked = 3)
-		)
-		AND (:any_stars OR beatmaps.star_rating BETWEEN :min_stars AND :max_stars)
-		AND beatmaps.search_text LIKE :word_1
-		AND beatmaps.search_text LIKE :word_2
-		AND beatmaps.search_text LIKE :word_3
-		AND beatmaps.search_text LIKE :word_4
-		AND beatmaps.search_text LIKE :word_5
-		AND beatmaps.search_text LIKE :word_6
+		AND beatmaps.ranked IN (IF(:loved, 5, 2), IF(:loved, 5, 3))
 		AND (
 			NOT :only_here
 			OR IF(beatmaps.ranked = 3, 2, beatmaps.ranked)
@@ -134,19 +271,44 @@ const searchQuery = `
 		)
 	GROUP BY beatmaps.beatmapset_id
 	ORDER BY
-		CASE :sort
-			WHEN 'plays' THEN SUM(beatmaps.playcount)
-			WHEN 'stars' THEN MAX(beatmaps.star_rating)
-			ELSE MAX(last_change.id)
-		END DESC,
+		IF(:sort = 'plays', SUM(beatmaps.playcount), MAX(last_change.id)) DESC,
 		beatmaps.beatmapset_id DESC
 	LIMIT :offset, :length`
+
+// usualPicksQuery returns the difficulties that everySetQuery found in these
+// sets, with their usual mods. Those that most players farm come first. What got
+// its status since performance-service last looked has no pp yet.
+const usualPicksQuery = `
+	SELECT beatmaps.beatmapset_id, beatmaps.beatmap_id, COALESCE(beatmap_pp.mods, 0) AS mods,
+		beatmap_pp.pp, COALESCE(beatmap_pp.stars, IF(beatmap_pp.mods <> 0, NULL, beatmaps.star_rating)) AS stars,
+		COALESCE(beatmap_pp.popularity, 0) AS popularity
+	FROM beatmaps
+	LEFT JOIN beatmap_pp
+		ON beatmap_pp.beatmap_id = beatmaps.beatmap_id
+		AND beatmap_pp.playstyle = :playstyle AND beatmap_pp.is_usual = 1
+	LEFT JOIN beatmap_status_changes last_change
+		ON last_change.id = (
+			SELECT MAX(id) FROM beatmap_status_changes
+			WHERE beatmap_id = beatmaps.beatmap_id
+		)
+		AND last_change.status = beatmaps.ranked
+	WHERE beatmaps.beatmapset_id IN (:sets)
+		AND beatmaps.mode = :mode
+		AND beatmaps.ranked IN (IF(:loved, 5, 2), IF(:loved, 5, 3))
+		AND (
+			NOT :only_here
+			OR IF(beatmaps.ranked = 3, 2, beatmaps.ranked)
+				<> IF(beatmaps.bancho_ranked_status = 3, 2, beatmaps.bancho_ranked_status)
+			OR (beatmaps.bancho_ranked_status IS NULL AND last_change.id IS NOT NULL)
+		)
+	ORDER BY popularity DESC, pp DESC, stars DESC, beatmaps.beatmap_id`
 
 type foundSet struct {
 	ID        int  `db:"beatmapset_id"`
 	PlayCount int  `db:"play_count"`
 	ChangeID  *int `db:"change_id"`
 	Found     int  `db:"found"`
+	pick
 }
 
 // difficultiesQuery returns what's shown of the sets that were found. Only
@@ -214,14 +376,77 @@ func (n nomination) by() *nominator {
 	return &nominator{ID: *n.NominatorID, Username: *n.NominatorName}
 }
 
-// searchBeatmapsets returns a page of the sets that fit, and how many there are on all pages.
-func searchBeatmapsets(db *sqlx.DB, search beatmapsetSearch) ([]foundBeatmapset, int, error) {
+// findsEverySet tells whether every difficulty with the status fits. Those that
+// are sorted by popular or pp have to be among somebody's best plays.
+func (s beatmapsetSearch) findsEverySet() bool {
+	return (s.Sort == "newest" || s.Sort == "plays") &&
+		s.UsualMods && s.AnyPP && s.AnyStars &&
+		s.MinLength <= 0 && s.MaxLength == math.MaxFloat32 &&
+		s.MinBPM <= 0 && s.MaxBPM == math.MaxFloat32 &&
+		s.Tag1 == 0 && s.NotPlayedBy == 0 && s.Word1 == "%"
+}
+
+func findSets(db *sqlx.DB, search beatmapsetSearch) ([]foundSet, error) {
 	query, args, err := sqlx.Named(searchQuery, search)
 	if err != nil {
-		return nil, 0, err
+		return nil, err
 	}
 	var found []foundSet
-	if err := db.Select(&found, query, args...); err != nil {
+	return found, db.Select(&found, query, args...)
+}
+
+func findEverySet(db *sqlx.DB, search beatmapsetSearch) ([]foundSet, error) {
+	query, args, err := sqlx.Named(everySetQuery, search)
+	if err != nil {
+		return nil, err
+	}
+	var found []foundSet
+	if err := db.Select(&found, query, args...); err != nil || len(found) == 0 {
+		return nil, err
+	}
+
+	ids := make([]int, len(found))
+	for i, set := range found {
+		ids[i] = set.ID
+	}
+	query, args, err = sqlx.Named(usualPicksQuery, struct {
+		beatmapsetSearch
+		Sets []int `db:"sets"`
+	}{search, ids})
+	if err != nil {
+		return nil, err
+	}
+	query, args, err = sqlx.In(query, args...)
+	if err != nil {
+		return nil, err
+	}
+	var rows []struct {
+		SetID int `db:"beatmapset_id"`
+		pick
+	}
+	if err := db.Select(&rows, query, args...); err != nil {
+		return nil, err
+	}
+	picks := map[int]pick{}
+	for _, row := range rows {
+		if _, isWorse := picks[row.SetID]; !isWorse {
+			picks[row.SetID] = row.pick
+		}
+	}
+	for i, set := range found {
+		found[i].pick = picks[set.ID]
+	}
+	return found, nil
+}
+
+// searchBeatmapsets returns a page of the sets that fit, and how many there are on all pages.
+func searchBeatmapsets(db *sqlx.DB, search beatmapsetSearch) ([]foundBeatmapset, int, error) {
+	find := findSets
+	if search.findsEverySet() {
+		find = findEverySet
+	}
+	found, err := find(db, search)
+	if err != nil {
 		return nil, 0, err
 	}
 	if len(found) == 0 {
@@ -232,7 +457,7 @@ func searchBeatmapsets(db *sqlx.DB, search beatmapsetSearch) ([]foundBeatmapset,
 	for i, set := range found {
 		ids[i] = set.ID
 	}
-	query, args, err = sqlx.In(difficultiesQuery, ids, search.Mode, search.OnlyHere)
+	query, args, err := sqlx.In(difficultiesQuery, ids, search.Mode, search.OnlyHere)
 	if err != nil {
 		return nil, 0, err
 	}
@@ -245,11 +470,24 @@ func searchBeatmapsets(db *sqlx.DB, search beatmapsetSearch) ([]foundBeatmapset,
 		difficulties[row.BeatmapsetID] = append(difficulties[row.BeatmapsetID], row)
 	}
 
+	picked := make([]int, len(found))
+	for i, set := range found {
+		picked[i] = set.BeatmapID
+	}
+	tags, err := tagsOfBeatmaps(db, picked)
+	if err != nil {
+		return nil, 0, err
+	}
+
 	sets := make([]foundBeatmapset, 0, len(found))
 	for _, set := range found {
 		// One can lose its status between the two queries.
 		if rows := difficulties[set.ID]; len(rows) > 0 {
-			sets = append(sets, set.with(rows))
+			found := set.with(rows)
+			if found.Pick.Tags = tags[set.BeatmapID]; found.Pick.Tags == nil {
+				found.Pick.Tags = []tagOfBeatmap{}
+			}
+			sets = append(sets, found)
 		}
 	}
 	return sets, found[0].Found, nil
@@ -257,7 +495,7 @@ func searchBeatmapsets(db *sqlx.DB, search beatmapsetSearch) ([]foundBeatmapset,
 
 func (set foundSet) with(rows []difficultyRow) foundBeatmapset {
 	named, lastNomination := rows[0], nomination{}
-	r := foundBeatmapset{ID: set.ID, PlayCount: set.PlayCount, Difficulties: make([]foundDifficulty, 0, len(rows))}
+	r := foundBeatmapset{ID: set.ID, PlayCount: set.PlayCount, Pick: set.pick, Difficulties: make([]foundDifficulty, 0, len(rows))}
 	for _, row := range rows {
 		// Some sets have several songs. The first upload names it.
 		if row.BeatmapID < named.BeatmapID {
@@ -313,12 +551,19 @@ func likePattern(text string) string {
 	return "%" + strings.NewReplacer(`\`, `\\`, `%`, `\%`, `_`, `\_`).Replace(text) + "%"
 }
 
-func beatmapsetSearchFromQuery(query func(string) string) (beatmapsetSearch, common.CodeMessager) {
+// beatmapsetSearchFromQuery also takes who searches, or 0.
+func beatmapsetSearchFromQuery(player int, query func(string) string) (beatmapsetSearch, common.CodeMessager) {
 	s := beatmapsetSearch{
-		OnlyHere: query("only_akatsuki") == "1",
-		AnyStars: query("min_stars") == "" && query("max_stars") == "",
-		MaxStars: math.MaxFloat32,
-		Sort:     "newest",
+		OnlyHere:  query("only_akatsuki") == "1",
+		AnyStars:  query("min_stars") == "" && query("max_stars") == "",
+		MaxStars:  math.MaxFloat32,
+		UsualMods: query("mods") == "",
+		AnyPP:     query("min_pp") == "" && query("max_pp") == "",
+		MaxPP:     math.MaxFloat32, MaxLength: math.MaxFloat32, MaxBPM: math.MaxFloat32,
+		Sort: "popular",
+	}
+	if query("not_played") == "1" {
+		s.NotPlayedBy = player
 	}
 	if len(query("q")) > longestSearch {
 		return s, common.Refuse(400, "search_too_long", "The search is too long.")
@@ -337,30 +582,62 @@ func beatmapsetSearchFromQuery(query func(string) string) (beatmapsetSearch, com
 			return s, common.Refuse(400, "wrong_mode", "The mode has to be from 0 to 3.")
 		}
 	}
-	switch query("status") {
-	case "":
-	case "ranked":
-		s.Status = 2
-	case "loved":
-		s.Status = 5
-	default:
-		return s, common.Refuse(400, "wrong_status", "The status has to be ranked or loved.")
+	if playstyle := query("playstyle"); playstyle != "" {
+		var err error
+		if s.Playstyle, err = strconv.Atoi(playstyle); err != nil || s.Playstyle < 0 || s.Playstyle > 2 {
+			return s, common.Refuse(400, "wrong_playstyle", "The playstyle has to be from 0 to 2.")
+		}
 	}
-	for name, stars := range map[string]*float64{"min_stars": &s.MinStars, "max_stars": &s.MaxStars} {
+	if !s.UsualMods {
+		var err error
+		if s.Mods, err = strconv.Atoi(query("mods")); err != nil {
+			return s, common.Refuse(400, "wrong_mods", "The mods have to be a number.")
+		}
+	}
+	for name, limit := range map[string]*float64{
+		"min_stars": &s.MinStars, "max_stars": &s.MaxStars,
+		"min_pp": &s.MinPP, "max_pp": &s.MaxPP,
+		"min_length": &s.MinLength, "max_length": &s.MaxLength,
+		"min_bpm": &s.MinBPM, "max_bpm": &s.MaxBPM,
+	} {
 		if query(name) == "" {
 			continue
 		}
 		var err error
-		if *stars, err = strconv.ParseFloat(query(name), 32); err != nil || math.IsNaN(*stars) || math.IsInf(*stars, 0) {
-			return s, common.Refuse(400, "wrong_stars", "The stars have to be numbers.")
+		if *limit, err = strconv.ParseFloat(query(name), 32); err != nil || math.IsNaN(*limit) || math.IsInf(*limit, 0) {
+			return s, common.Refuse(400, "wrong_range", "The stars, pp, length and BPM have to be numbers.")
 		}
+	}
+	for i, tag := range strings.FieldsFunc(query("tags"), func(c rune) bool { return c == ',' }) {
+		id, err := strconv.Atoi(tag)
+		if err != nil || id < 1 || i >= 3 {
+			return s, common.Refuse(400, "wrong_tags", "The tags have to be the ids of at most three.")
+		}
+		*[]*int{&s.Tag1, &s.Tag2, &s.Tag3}[i] = id
+	}
+	switch query("status") {
+	case "", "ranked":
+	case "loved":
+		s.Loved, s.Sort = true, "newest"
+	default:
+		return s, common.Refuse(400, "wrong_status", "The status has to be ranked or loved.")
 	}
 	switch sort := query("sort"); sort {
 	case "":
-	case "newest", "plays", "stars":
+	case "newest", "plays":
+		s.Sort = sort
+	case "match":
+		if s.Tag1 == 0 {
+			return s, common.Refuse(400, "wrong_sort", "Only a search for tags can be sorted by how well they fit.")
+		}
+		s.Sort = sort
+	case "popular", "pp":
+		if s.Loved {
+			return s, common.Refuse(400, "wrong_sort", "Loved beatmaps give no pp, so they can only be sorted by newest or plays.")
+		}
 		s.Sort = sort
 	default:
-		return s, common.Refuse(400, "wrong_sort", "They can be sorted by newest, plays or stars.")
+		return s, common.Refuse(400, "wrong_sort", "They can be sorted by popular, pp, newest, plays or match.")
 	}
 
 	s.Length = common.Int(query("l"))
@@ -374,7 +651,7 @@ func beatmapsetSearchFromQuery(query func(string) string) (beatmapsetSearch, com
 // BeatmapsetSearchGET returns the beatmapsets with ranked or loved
 // difficulties that fit what somebody is looking for.
 func BeatmapsetSearchGET(md common.MethodData) common.CodeMessager {
-	search, refusal := beatmapsetSearchFromQuery(md.Query)
+	search, refusal := beatmapsetSearchFromQuery(md.ID(), md.Query)
 	if refusal != nil {
 		return refusal
 	}
@@ -382,8 +659,8 @@ func BeatmapsetSearchGET(md common.MethodData) common.CodeMessager {
 
 	// Those without a text are what most visitors see, and take the longest.
 	cacheKey := ""
-	if md.Query("q") == "" {
-		cacheKey = fmt.Sprintf("api:beatmapset_search:%+v", search)
+	if md.Query("q") == "" && search.NotPlayedBy == 0 {
+		cacheKey = "api:beatmapset_search:" + string(md.Ctx.QueryArgs().QueryString())
 		if cached, err := md.R.Get(cacheKey).Bytes(); err == nil && json.Unmarshal(cached, &resp) == nil {
 			return resp
 		}

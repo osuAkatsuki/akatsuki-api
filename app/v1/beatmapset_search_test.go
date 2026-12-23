@@ -31,7 +31,7 @@ func pointer[T any](value T) *T { return &value }
 
 func searchFor(t *testing.T, query map[string]string) beatmapsetSearch {
 	t.Helper()
-	search, refusal := beatmapsetSearchFromQuery(func(name string) string { return query[name] })
+	search, refusal := beatmapsetSearchFromQuery(1001, func(name string) string { return query[name] })
 	if refusal != nil {
 		t.Fatalf("%v was refused with %v", query, refusal)
 	}
@@ -117,12 +117,47 @@ func TestFoundSetShowsItsLastNomination(t *testing.T) {
 	}
 }
 
+func TestBeatmapsetSearchTakesTags(t *testing.T) {
+	s := searchFor(t, map[string]string{"tags": "15,34", "sort": "match"})
+	if got := [3]int{s.Tag1, s.Tag2, s.Tag3}; got != [3]int{15, 34, 0} || s.Sort != "match" {
+		t.Errorf("looks for the tags %v, sorted by %s", got, s.Sort)
+	}
+}
+
+// Finding every set doesn't look at the difficulties, so anything that limits
+// those has to go the other way.
+func TestBeatmapsetSearchFindsEverySetOnlyWithoutLimits(t *testing.T) {
+	for _, everything := range []map[string]string{
+		{"sort": "newest"},
+		{"sort": "plays", "mode": "3", "only_akatsuki": "1", "p": "4"},
+		{"status": "loved", "playstyle": "1"},
+	} {
+		if !searchFor(t, everything).findsEverySet() {
+			t.Errorf("%v doesn't find every set", everything)
+		}
+	}
+	for name, value := range map[string]string{
+		"q": "xi", "mods": "0", "tags": "15", "not_played": "1", "min_pp": "1", "max_pp": "1",
+		"min_stars": "1", "max_stars": "1", "min_length": "1", "max_length": "1", "min_bpm": "1", "max_bpm": "1",
+	} {
+		if searchFor(t, map[string]string{"sort": "newest", name: value}).findsEverySet() {
+			t.Errorf("%s=%s is ignored", name, value)
+		}
+	}
+	for _, sort := range []string{"popular", "pp"} {
+		if searchFor(t, map[string]string{"sort": sort}).findsEverySet() {
+			t.Errorf("sorted by %s, it also finds what nobody farms", sort)
+		}
+	}
+}
+
 func TestBeatmapsetSearchRefuses(t *testing.T) {
 	for name, value := range map[string]string{
 		"mode": "4", "status": "pending", "sort": "random", "min_stars": "many", "max_stars": "NaN",
-		"q": strings.Repeat("a", longestSearch+1),
+		"q": strings.Repeat("a", longestSearch+1), "playstyle": "3", "mods": "DT", "min_pp": "Inf",
+		"tags": "1,2,3,4",
 	} {
-		_, refusal := beatmapsetSearchFromQuery(func(asked string) string {
+		_, refusal := beatmapsetSearchFromQuery(1001, func(asked string) string {
 			if asked == name {
 				return value
 			}
@@ -130,6 +165,13 @@ func TestBeatmapsetSearchRefuses(t *testing.T) {
 		})
 		if refusal == nil {
 			t.Errorf("%s=%s was accepted", name, value)
+		}
+	}
+	for _, query := range []map[string]string{
+		{"tags": "tech"}, {"tags": "0"}, {"sort": "match"}, {"status": "loved", "sort": "pp"},
+	} {
+		if _, refusal := beatmapsetSearchFromQuery(0, func(name string) string { return query[name] }); refusal == nil {
+			t.Errorf("%v was accepted", query)
 		}
 	}
 }

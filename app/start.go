@@ -72,6 +72,7 @@ func Start(dbO *sqlx.DB) *fhr.Router {
 		r.Method("/api/v1/homepage/activity", v1.HomepageActivityGET)
 		r.Method("/api/v1/beatmapset", v1.BeatmapsetGET)
 		r.Method("/api/v1/beatmapsets/search", v1.BeatmapsetSearchGET)
+		r.Method("/api/v1/beatmap_tags", v1.BeatmapTagsGET)
 
 		// Accounts
 		r.Method("/api/v1/session", v1.SessionGET)

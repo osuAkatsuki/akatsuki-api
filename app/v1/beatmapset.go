@@ -7,6 +7,7 @@ import (
 	"net/url"
 	"sort"
 	"strconv"
+	"time"
 
 	"github.com/jmoiron/sqlx"
 
@@ -29,6 +30,15 @@ type setDifficulty struct {
 	MaxCombo  int     `json:"max_combo"`
 	PlayCount int     `json:"play_count"`
 	PassCount int     `json:"pass_count"`
+	// Status is 0 for unranked, 2 ranked, 3 approved, 4 qualified and 5 loved.
+	Status int `json:"status"`
+	// OsuStatus is -1 if osu! no longer has it.
+	OsuStatus int `json:"osu_status"`
+	// NominatedBy is who last gave it a status that it doesn't have on osu!.
+	// It's null if nobody did, or if their profile is hidden.
+	NominatedBy *nominator `json:"nominated_by"`
+	// NominatedAt can also be null because the time wasn't recorded.
+	NominatedAt *time.Time `json:"nominated_at"`
 }
 
 type beatmapsetResponse struct {
@@ -65,6 +75,7 @@ type (
 	}
 	serviceBeatmapset struct {
 		SetID            int
+		RankedStatus     int
 		ChildrenBeatmaps []serviceBeatmap
 		LastUpdate       string
 		Artist           string
@@ -98,7 +109,7 @@ func BeatmapsetGET(md common.MethodData) common.CodeMessager {
 		return errBeatmapNotFound
 	}
 
-	plays, err := countPlays(md.DB, set.ChildrenBeatmaps)
+	saved, err := savedBeatmaps(md.DB, set.ChildrenBeatmaps)
 	if err != nil {
 		md.Err(err)
 		return Err500
@@ -110,11 +121,7 @@ func BeatmapsetGET(md common.MethodData) common.CodeMessager {
 		Difficulties: make([]setDifficulty, 0, len(set.ChildrenBeatmaps)),
 	}
 	for _, b := range set.ChildrenBeatmaps {
-		r.Difficulties = append(r.Difficulties, setDifficulty{
-			BeatmapID: b.BeatmapID, MD5: b.FileMD5, Name: b.DiffName, Mode: b.Mode, Stars: b.DifficultyRating,
-			BPM: b.BPM, AR: b.AR, OD: b.OD, CS: b.CS, HP: b.HP, Length: b.TotalLength, HitLength: b.HitLength,
-			MaxCombo: b.MaxCombo, PlayCount: plays[b.FileMD5].PlayCount, PassCount: plays[b.FileMD5].PassCount,
-		})
+		r.Difficulties = append(r.Difficulties, newSetDifficulty(b, saved[b.BeatmapID], statusFromOsu(set.RankedStatus)))
 	}
 	sort.SliceStable(r.Difficulties, func(i, j int) bool {
 		a, b := r.Difficulties[i], r.Difficulties[j]
@@ -123,34 +130,87 @@ func BeatmapsetGET(md common.MethodData) common.CodeMessager {
 	return r
 }
 
-type playCounts struct {
+// newSetDifficulty also takes what we saved about it, or nil if we haven't. Then
+// it has the status of its set on osu!, which is the one we'd save.
+func newSetDifficulty(b serviceBeatmap, saved *savedBeatmap, setStatus int) setDifficulty {
+	d := setDifficulty{
+		BeatmapID: b.BeatmapID, MD5: b.FileMD5, Name: b.DiffName, Mode: b.Mode, Stars: b.DifficultyRating,
+		BPM: b.BPM, AR: b.AR, OD: b.OD, CS: b.CS, HP: b.HP, Length: b.TotalLength, HitLength: b.HitLength,
+		MaxCombo: b.MaxCombo, Status: setStatus, OsuStatus: setStatus,
+	}
+	if saved == nil {
+		return d
+	}
+	d.Status, d.OsuStatus = saved.Status, saved.OsuStatus
+	d.NominatedBy, d.NominatedAt = saved.by(), saved.ChangedAt
+	// Plays of an older version don't count.
+	if saved.MD5 == b.FileMD5 {
+		d.PlayCount, d.PassCount = saved.PlayCount, saved.PassCount
+	}
+	return d
+}
+
+// statusFromOsu returns our number for a status in osu!'s API, where all below
+// ranked are negative or 0.
+func statusFromOsu(status int) int {
+	if status <= 0 {
+		return 0
+	}
+	return status + 1
+}
+
+// savedBeatmap is what only we know about a beatmap.
+type savedBeatmap struct {
+	BeatmapID int    `db:"beatmap_id"`
 	MD5       string `db:"beatmap_md5"`
 	PlayCount int    `db:"playcount"`
 	PassCount int    `db:"passcount"`
+	Status    int    `db:"ranked"`
+	OsuStatus int    `db:"bancho_ranked_status"`
+	nomination
 }
 
-// countPlays returns the plays on our server by MD5. Maps that nobody has played yet are missing.
-func countPlays(db *sqlx.DB, beatmaps []serviceBeatmap) (map[string]playCounts, error) {
-	counts := make(map[string]playCounts, len(beatmaps))
+// savedBeatmapsQuery only returns the last change of a status that the beatmap
+// doesn't have on osu!. The others aren't nominations.
+const savedBeatmapsQuery = `
+	SELECT beatmaps.beatmap_id, beatmaps.beatmap_md5, beatmaps.playcount, beatmaps.passcount,
+		beatmaps.ranked, beatmaps.bancho_ranked_status,
+		last_change.id AS change_id, last_change.created_at AS changed_at,
+		users.id AS nominator_id, users.username AS nominator_name
+	FROM beatmaps
+	LEFT JOIN beatmap_status_changes last_change
+		ON last_change.id = (
+			SELECT MAX(id) FROM beatmap_status_changes
+			WHERE beatmap_id = beatmaps.beatmap_id
+		)
+		AND last_change.status = beatmaps.ranked
+		AND beatmaps.ranked <> beatmaps.bancho_ranked_status
+	LEFT JOIN users
+		ON users.id = last_change.user_id AND users.privileges & 1 = 1
+	WHERE beatmaps.beatmap_id IN (?)`
+
+// savedBeatmaps returns them by ID. Those that nobody has looked up yet are missing.
+func savedBeatmaps(db *sqlx.DB, beatmaps []serviceBeatmap) (map[int]*savedBeatmap, error) {
+	saved := make(map[int]*savedBeatmap, len(beatmaps))
 	if len(beatmaps) == 0 {
-		return counts, nil
+		return saved, nil
 	}
-	hashes := make([]string, len(beatmaps))
+	ids := make([]int, len(beatmaps))
 	for i, b := range beatmaps {
-		hashes[i] = b.FileMD5
+		ids[i] = b.BeatmapID
 	}
-	query, args, err := sqlx.In("SELECT beatmap_md5, playcount, passcount FROM beatmaps WHERE beatmap_md5 IN (?)", hashes)
+	query, args, err := sqlx.In(savedBeatmapsQuery, ids)
 	if err != nil {
 		return nil, err
 	}
-	var rows []playCounts
+	var rows []savedBeatmap
 	if err := db.Select(&rows, query, args...); err != nil {
 		return nil, err
 	}
-	for _, row := range rows {
-		counts[row.MD5] = row
+	for i := range rows {
+		saved[rows[i].BeatmapID] = &rows[i]
 	}
-	return counts, nil
+	return saved, nil
 }
 
 // askBeatmapsService returns false if there is no such beatmap ("b") or beatmapset ("s").

@@ -283,7 +283,7 @@ const everySetQuery = `
 // its status since performance-service last looked has no pp yet.
 const usualPicksQuery = `
 	SELECT beatmaps.beatmapset_id, beatmaps.beatmap_id, COALESCE(beatmap_pp.mods, 0) AS mods,
-		beatmap_pp.pp, COALESCE(beatmap_pp.stars, IF(beatmap_pp.mods <> 0, NULL, beatmaps.star_rating)) AS stars,
+		beatmap_pp.pp, beatmap_pp.stars,
 		COALESCE(beatmap_pp.popularity, 0) AS popularity
 	FROM beatmaps
 	LEFT JOIN beatmap_pp
@@ -319,11 +319,14 @@ type foundSet struct {
 const difficultiesQuery = `
 	SELECT beatmaps.beatmap_id, beatmaps.beatmapset_id, beatmaps.song_name,
 		beatmaps.file_name, COALESCE(beatmaps.bancho_creator_name, '') AS creator,
-		beatmaps.ranked, beatmaps.bancho_ranked_status, beatmaps.star_rating,
+		beatmaps.ranked, beatmaps.bancho_ranked_status, without_mods.stars,
 		beatmaps.bpm, beatmaps.hit_length, beatmaps.playcount,
 		last_change.id AS change_id, last_change.created_at AS changed_at,
 		users.id AS nominator_id, users.username AS nominator_name
 	FROM beatmaps
+	LEFT JOIN beatmap_pp without_mods
+		ON without_mods.beatmap_id = beatmaps.beatmap_id
+		AND without_mods.playstyle = 0 AND without_mods.mods = 0
 	LEFT JOIN beatmap_status_changes last_change
 		ON last_change.id = (
 			SELECT MAX(id) FROM beatmap_status_changes
@@ -345,7 +348,7 @@ const difficultiesQuery = `
 				<> IF(beatmaps.bancho_ranked_status = 3, 2, beatmaps.bancho_ranked_status)
 			OR last_change.id IS NOT NULL
 		)
-	ORDER BY beatmaps.star_rating, beatmaps.beatmap_id`
+	ORDER BY without_mods.stars, beatmaps.beatmap_id`
 
 type difficultyRow struct {
 	BeatmapID    int      `db:"beatmap_id"`
@@ -355,7 +358,7 @@ type difficultyRow struct {
 	Creator      string   `db:"creator"`
 	Status       int      `db:"ranked"`
 	OsuStatus    *int     `db:"bancho_ranked_status"`
-	Stars        *float64 `db:"star_rating"`
+	Stars        *float64 `db:"stars"`
 	BPM          int      `db:"bpm"`
 	HitLength    int      `db:"hit_length"`
 	PlayCount    int      `db:"playcount"`

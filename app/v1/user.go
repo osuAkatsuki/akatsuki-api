@@ -257,6 +257,7 @@ type userFullResponse struct {
 	common.ResponseBase
 	userData
 	Stats         [3]userStats       `json:"stats"`
+	ManiaKeyRanks []maniaKeyRank     `json:"mania_key_ranks"`
 	PlayStyle     int                `json:"play_style"`
 	FavouriteMode int                `json:"favourite_mode"`
 	Badges        []singleBadge      `json:"badges"`
@@ -469,6 +470,12 @@ func UserFullGET(md common.MethodData) common.CodeMessager {
 		if i := apcountryPosition(md.R, modesToReadable[modeID], r.ID, r.Country); i != nil {
 			m.CountryLeaderboardRank = i
 		}
+	}
+
+	// The profile is worth showing without them.
+	r.ManiaKeyRanks, err = queryManiaKeyRanks(md, r.ID)
+	if err != nil {
+		md.Err(err)
 	}
 
 	var follower int

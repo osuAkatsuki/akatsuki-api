@@ -42,7 +42,7 @@ func GetBeatmap(c *fasthttp.RequestCtx, db *sqlx.DB) {
 	}
 
 	rows, err := db.Query(`SELECT
-	beatmapset_id, beatmap_id, ranked, hit_length,
+	beatmapset_id, beatmap_id, ranked, hit_length, total_length,
 	song_name, beatmap_md5, ar, od, bpm, playcount,
 	passcount, max_combo, latest_update
 
@@ -63,7 +63,7 @@ FROM beatmaps `+where+" ORDER BY beatmap_id DESC LIMIT "+limit,
 			rawLastUpdate   common.UnixTimestamp
 		)
 		err := rows.Scan(
-			&bm.BeatmapSetID, &bm.BeatmapID, &rawRankedStatus, &bm.HitLength,
+			&bm.BeatmapSetID, &bm.BeatmapID, &rawRankedStatus, &bm.HitLength, &bm.TotalLength,
 			&rawName, &bm.FileMD5, &bm.ApproachRate, &bm.OverallDifficulty, &bm.BPM, &bm.Playcount,
 			&bm.Passcount, &bm.MaxCombo, &rawLastUpdate,
 		)
@@ -71,7 +71,6 @@ FROM beatmaps `+where+" ORDER BY beatmap_id DESC LIMIT "+limit,
 			common.Err(c, err)
 			continue
 		}
-		bm.TotalLength = bm.HitLength
 		bm.LastUpdate = osuapi.MySQLDate(rawLastUpdate)
 		if rawRankedStatus >= 2 {
 			bm.ApprovedDate = osuapi.MySQLDate(rawLastUpdate)

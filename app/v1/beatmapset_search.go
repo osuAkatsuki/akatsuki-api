@@ -110,6 +110,8 @@ type beatmapsetSearch struct {
 	Tag3 int `db:"tag_3"`
 	// TagCount is how many of them are set. No two are the same.
 	TagCount int `db:"tag_count"`
+	// KeyCount is of mania beatmaps. 0 is for any.
+	KeyCount int `db:"key_count"`
 	// NotPlayedBy leaves out what this player has a score on. 0 is for nobody.
 	NotPlayedBy int `db:"not_played_by"`
 	// AnyStars also finds those whose stars aren't known.
@@ -142,8 +144,8 @@ type beatmapsetSearch struct {
 // those are that osu! ranked or loved. Those that only Akatsuki did are sorted by
 // when that was, and the last nominated difficulty of each is picked.
 //
-// All it needs of a beatmap is in beatmaps_idx_search, which is why it looks up
-// the md5 separately. MySQL would prefer the ignored indexes, which are slower.
+// All it needs of a beatmap is in beatmaps_idx_search, except for the key count,
+// which is why it looks up the md5 separately. MySQL would prefer the ignored indexes, which are slower.
 //
 // What a player has played is joined as a list, or MySQL may look through all
 // their scores for each beatmap. Their index keeps it from reading failed ones.
@@ -213,6 +215,7 @@ const searchQuery = `
 			AND beatmaps.ranked IN (IF(:loved, 5, 2), IF(:loved, 5, 3))
 			AND beatmaps.hit_length / IF(beatmap_pp.mods & 64, 1.5, 1) BETWEEN :min_length AND :max_length
 			AND beatmaps.bpm * IF(beatmap_pp.mods & 64, 1.5, 1) BETWEEN :min_bpm AND :max_bpm
+			AND (:key_count = 0 OR beatmaps.key_count = :key_count)
 			AND played.beatmap_id IS NULL
 			AND (:word_1 = '%' OR beatmaps.search_text LIKE :word_1)
 			AND (:word_2 = '%' OR beatmaps.search_text LIKE :word_2)
@@ -367,7 +370,7 @@ func (s beatmapsetSearch) findsEverySet() bool {
 		s.UsualMods && s.AnyPP && s.AnyStars &&
 		s.MinLength <= 0 && s.MaxLength == math.MaxFloat32 &&
 		s.MinBPM <= 0 && s.MaxBPM == math.MaxFloat32 &&
-		s.TagCount == 0 && s.NotPlayedBy == 0 && s.Word1 == "%"
+		s.TagCount == 0 && s.KeyCount == 0 && s.NotPlayedBy == 0 && s.Word1 == "%"
 }
 
 func findSets(db *sqlx.DB, search beatmapsetSearch) ([]foundSet, error) {
@@ -586,6 +589,12 @@ func beatmapsetSearchFromQuery(player int, query func(string) string) (beatmapse
 		var err error
 		if *limit, err = strconv.ParseFloat(query(name), 32); err != nil || math.IsNaN(*limit) || math.IsInf(*limit, 0) {
 			return s, common.Refuse(400, "wrong_range", "The stars, pp, length and BPM have to be numbers.")
+		}
+	}
+	if keys := query("keys"); keys != "" {
+		var err error
+		if s.KeyCount, err = strconv.Atoi(keys); err != nil || s.KeyCount < 1 || s.KeyCount > 18 || s.Mode != 3 {
+			return s, common.Refuse(400, "wrong_keys", "The keys have to be from 1 to 18, and only mania has them.")
 		}
 	}
 	for i, tag := range strings.FieldsFunc(query("tags"), func(c rune) bool { return c == ',' }) {

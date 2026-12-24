@@ -39,9 +39,9 @@ type foundBeatmapset struct {
 	Creator string `json:"creator"`
 	// PlayCount is of the difficulties that fit.
 	PlayCount int `json:"play_count"`
-	// NominatedBy is who last gave one of the difficulties a status that it
-	// doesn't have on osu!, one that fits if only those are searched for. It's
-	// null if nobody did, or if their profile is hidden.
+	// NominatedBy is who last gave the picked difficulty a status that it
+	// doesn't have on osu!. It's null if nobody did, or if their profile is
+	// hidden.
 	NominatedBy *nominator `json:"nominated_by"`
 	// NominatedAt can also be null because the time wasn't recorded.
 	NominatedAt *time.Time `json:"nominated_at"`
@@ -139,7 +139,8 @@ type beatmapsetSearch struct {
 // beatmaps that give thousands of pp because nobody can play them.
 //
 // Newer sets have higher ids. That's also the only thing that says how new
-// those are that osu! ranked or loved.
+// those are that osu! ranked or loved. Those that only Akatsuki did are sorted by
+// when that was, and the last nominated difficulty of each is picked.
 //
 // All it needs of a beatmap is in beatmaps_idx_search, which is why it looks up
 // the md5 separately. MySQL would prefer the ignored indexes, which are slower.
@@ -187,6 +188,7 @@ const searchQuery = `
 				PARTITION BY beatmaps.beatmapset_id
 				ORDER BY
 					IF(:sort = 'match', tagged.strength, 0) DESC,
+					IF(:sort = 'newest', last_change.id, 0) DESC,
 					IF(:sort = 'pp', beatmap_pp.pp, beatmap_pp.popularity) DESC,
 					beatmap_pp.pp DESC, beatmap_pp.stars DESC, beatmap_pp.beatmap_id
 			) AS place
@@ -223,7 +225,6 @@ const searchQuery = `
 	SELECT /*+ MAX_EXECUTION_TIME(3000) */
 		fitting.beatmapset_id,
 		SUM(fitting.play_count) AS play_count,
-		MAX(fitting.change_id) AS change_id,
 		MAX(IF(fitting.place = 1, fitting.beatmap_id, NULL)) AS beatmap_id,
 		MAX(IF(fitting.place = 1, fitting.mods, NULL)) AS mods,
 		MAX(IF(fitting.place = 1, fitting.pp, NULL)) AS pp,
@@ -250,7 +251,6 @@ const everySetQuery = `
 	SELECT /*+ MAX_EXECUTION_TIME(3000) */
 		beatmaps.beatmapset_id,
 		SUM(beatmaps.playcount) AS play_count,
-		MAX(last_change.id) AS change_id,
 		COUNT(*) OVER () AS found
 	FROM beatmaps FORCE INDEX (beatmaps_idx_search)
 	LEFT JOIN beatmap_status_changes last_change
@@ -270,8 +270,9 @@ const everySetQuery = `
 	LIMIT :offset, :length`
 
 // usualPicksQuery returns the difficulties that everySetQuery found in these
-// sets, with their usual mods. Those that most players farm come first. What got
-// its status since performance-service last looked has no pp yet.
+// sets, with their usual mods. Those that most players farm come first, or the
+// last nominated ones if that's what the sets are sorted by. What got its status
+// since performance-service last looked has no pp yet.
 const usualPicksQuery = `
 	SELECT beatmaps.beatmapset_id, beatmaps.beatmap_id, COALESCE(beatmap_pp.mods, 0) AS mods,
 		beatmap_pp.pp, beatmap_pp.stars,
@@ -280,17 +281,23 @@ const usualPicksQuery = `
 	LEFT JOIN beatmap_pp
 		ON beatmap_pp.beatmap_id = beatmaps.beatmap_id
 		AND beatmap_pp.playstyle = :playstyle AND beatmap_pp.is_usual = 1
+	LEFT JOIN beatmap_status_changes last_change
+		ON :only_here AND :sort = 'newest'
+		AND last_change.id = (
+			SELECT MAX(id) FROM beatmap_status_changes
+			WHERE beatmap_id = beatmaps.beatmap_id
+		)
+		AND last_change.status = beatmaps.ranked
 	WHERE beatmaps.beatmapset_id IN (:sets)
 		AND beatmaps.mode = :mode
 		AND beatmaps.ranked IN (IF(:loved, 5, 2), IF(:loved, 5, 3))
 		AND (NOT :only_here OR beatmaps.ranked <> beatmaps.bancho_ranked_status)
-	ORDER BY popularity DESC, pp DESC, stars DESC, beatmaps.beatmap_id`
+	ORDER BY last_change.id DESC, popularity DESC, pp DESC, stars DESC, beatmaps.beatmap_id`
 
 type foundSet struct {
-	ID        int  `db:"beatmapset_id"`
-	PlayCount int  `db:"play_count"`
-	ChangeID  *int `db:"change_id"`
-	Found     int  `db:"found"`
+	ID        int `db:"beatmapset_id"`
+	PlayCount int `db:"play_count"`
+	Found     int `db:"found"`
 	pick
 }
 
@@ -301,7 +308,7 @@ const difficultiesQuery = `
 		beatmaps.file_name, COALESCE(beatmaps.bancho_creator_name, '') AS creator,
 		beatmaps.ranked, beatmaps.bancho_ranked_status, without_mods.stars,
 		beatmaps.bpm, beatmaps.hit_length, beatmaps.playcount,
-		last_change.id AS change_id, last_change.created_at AS changed_at,
+		last_change.created_at AS changed_at,
 		users.id AS nominator_id, users.username AS nominator_name
 	FROM beatmaps
 	LEFT JOIN beatmap_pp without_mods
@@ -340,7 +347,6 @@ type difficultyRow struct {
 // nomination has the columns of who last gave a beatmap a status that it
 // doesn't have on osu!. All are null if nobody did.
 type nomination struct {
-	ChangeID      *int       `db:"change_id"`
 	ChangedAt     *time.Time `db:"changed_at"`
 	NominatorID   *int       `db:"nominator_id"`
 	NominatorName *string    `db:"nominator_name"`
@@ -472,18 +478,15 @@ func searchBeatmapsets(db *sqlx.DB, search beatmapsetSearch) ([]foundBeatmapset,
 }
 
 func (set foundSet) with(rows []difficultyRow) foundBeatmapset {
-	named, lastNomination := rows[0], nomination{}
+	named := rows[0]
 	r := foundBeatmapset{ID: set.ID, PlayCount: set.PlayCount, Pick: set.pick, Difficulties: make([]foundDifficulty, 0, len(rows))}
 	for _, row := range rows {
 		// Some sets have several songs. The first upload names it.
 		if row.BeatmapID < named.BeatmapID {
 			named = row
 		}
-		if row.ChangeID != nil {
-			isLater := lastNomination.ChangeID == nil || *row.ChangeID > *lastNomination.ChangeID
-			if set.ChangeID == nil && isLater || set.ChangeID != nil && *row.ChangeID == *set.ChangeID {
-				lastNomination = row.nomination
-			}
+		if row.BeatmapID == set.BeatmapID {
+			r.NominatedBy, r.NominatedAt = row.by(), row.ChangedAt
 		}
 		_, _, name := splitSongName(row.SongName, row.FileName)
 		r.Difficulties = append(r.Difficulties, foundDifficulty{
@@ -493,7 +496,6 @@ func (set foundSet) with(rows []difficultyRow) foundBeatmapset {
 	}
 	r.Artist, r.Title, _ = splitSongName(named.SongName, named.FileName)
 	r.Creator = named.Creator
-	r.NominatedBy, r.NominatedAt = lastNomination.by(), lastNomination.ChangedAt
 	return r
 }
 

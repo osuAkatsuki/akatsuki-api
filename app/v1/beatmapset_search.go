@@ -144,10 +144,11 @@ type beatmapsetSearch struct {
 // those are that osu! ranked or loved. Those that only Akatsuki did are sorted by
 // when that was, and the last nominated difficulty of each is picked.
 //
-// All it needs of a beatmap is in beatmaps_idx_search, except for the key count.
-// That's joined on its own, and only if it's asked for: with any other column of
-// beatmaps here, MySQL reads the whole table instead, which takes twice as long.
-// It would also prefer the ignored indexes, which are slower.
+// It reads the pp from one of the indexes of beatmap_pp, and joins it in memory
+// with what it reads from beatmaps_idx_search. The hints keep MySQL from looking
+// up 200,000 beatmaps one by one, which takes seconds if they aren't in memory.
+// That only works while everything it needs is in these indexes. The key count
+// isn't, so it's looked up last, and only if it's asked for.
 //
 // What a player has played is joined as a list, or MySQL may look through all
 // their scores for each beatmap. Their index keeps it from reading failed ones.
@@ -184,7 +185,8 @@ const searchQuery = `
 			AND scores_ap.play_mode = :mode AND scores_ap.completed = 3
 	),
 	fitting AS (
-		SELECT beatmaps.beatmapset_id, beatmaps.beatmap_id, beatmaps.playcount AS play_count,
+		SELECT /*+ JOIN_ORDER(beatmap_pp, beatmaps, with_keys) */
+			beatmaps.beatmapset_id, beatmaps.beatmap_id, beatmaps.playcount AS play_count,
 			last_change.id AS change_id,
 			beatmap_pp.mods, beatmap_pp.pp, beatmap_pp.stars, beatmap_pp.popularity,
 			tagged.strength AS tag_match,
@@ -197,7 +199,7 @@ const searchQuery = `
 					beatmap_pp.pp DESC, beatmap_pp.stars DESC, beatmap_pp.beatmap_id
 			) AS place
 		FROM beatmap_pp
-		JOIN beatmaps IGNORE INDEX (mode, ranked) ON beatmaps.beatmap_id = beatmap_pp.beatmap_id
+		JOIN beatmaps FORCE INDEX FOR JOIN (beatmaps_idx_search) ON beatmaps.beatmap_id = beatmap_pp.beatmap_id
 		LEFT JOIN beatmaps with_keys
 			ON :key_count <> 0 AND with_keys.beatmap_id = beatmap_pp.beatmap_id
 		LEFT JOIN tagged ON tagged.beatmap_id = beatmap_pp.beatmap_id

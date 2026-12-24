@@ -175,7 +175,7 @@ type savedBeatmap struct {
 const savedBeatmapsQuery = `
 	SELECT beatmaps.beatmap_id, beatmaps.beatmap_md5, beatmaps.playcount, beatmaps.passcount,
 		beatmaps.ranked, beatmaps.bancho_ranked_status,
-		last_change.id AS change_id, last_change.created_at AS changed_at,
+		last_change.created_at AS changed_at,
 		users.id AS nominator_id, users.username AS nominator_name
 	FROM beatmaps
 	LEFT JOIN beatmap_status_changes last_change

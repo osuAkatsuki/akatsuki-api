@@ -144,8 +144,10 @@ type beatmapsetSearch struct {
 // those are that osu! ranked or loved. Those that only Akatsuki did are sorted by
 // when that was, and the last nominated difficulty of each is picked.
 //
-// All it needs of a beatmap is in beatmaps_idx_search, except for the key count,
-// which is why it looks up the md5 separately. MySQL would prefer the ignored indexes, which are slower.
+// All it needs of a beatmap is in beatmaps_idx_search, except for the key count.
+// That's joined on its own, and only if it's asked for: with any other column of
+// beatmaps here, MySQL reads the whole table instead, which takes twice as long.
+// It would also prefer the ignored indexes, which are slower.
 //
 // What a player has played is joined as a list, or MySQL may look through all
 // their scores for each beatmap. Their index keeps it from reading failed ones.
@@ -196,6 +198,8 @@ const searchQuery = `
 			) AS place
 		FROM beatmap_pp
 		JOIN beatmaps IGNORE INDEX (mode, ranked) ON beatmaps.beatmap_id = beatmap_pp.beatmap_id
+		LEFT JOIN beatmaps with_keys
+			ON :key_count <> 0 AND with_keys.beatmap_id = beatmap_pp.beatmap_id
 		LEFT JOIN tagged ON tagged.beatmap_id = beatmap_pp.beatmap_id
 		LEFT JOIN beatmap_status_changes last_change
 			ON :only_here
@@ -215,7 +219,7 @@ const searchQuery = `
 			AND beatmaps.ranked IN (IF(:loved, 5, 2), IF(:loved, 5, 3))
 			AND beatmaps.hit_length / CASE WHEN beatmap_pp.mods & 64 THEN 1.5 WHEN beatmap_pp.mods & 256 THEN 0.75 ELSE 1 END BETWEEN :min_length AND :max_length
 			AND beatmaps.bpm * CASE WHEN beatmap_pp.mods & 64 THEN 1.5 WHEN beatmap_pp.mods & 256 THEN 0.75 ELSE 1 END BETWEEN :min_bpm AND :max_bpm
-			AND (:key_count = 0 OR beatmaps.key_count = :key_count)
+			AND (:key_count = 0 OR with_keys.key_count = :key_count)
 			AND played.beatmap_id IS NULL
 			AND (:word_1 = '%' OR beatmaps.search_text LIKE :word_1)
 			AND (:word_2 = '%' OR beatmaps.search_text LIKE :word_2)

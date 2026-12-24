@@ -213,8 +213,8 @@ const searchQuery = `
 			AND (:tag_count = 0 OR tagged.tags = :tag_count)
 			AND beatmap_pp.best_plays >= IF(:word_1 = '%' AND (:sort = 'pp' OR (:sort = 'popular' AND :tag_count = 0)), 1, 0)
 			AND beatmaps.ranked IN (IF(:loved, 5, 2), IF(:loved, 5, 3))
-			AND beatmaps.hit_length / IF(beatmap_pp.mods & 64, 1.5, 1) BETWEEN :min_length AND :max_length
-			AND beatmaps.bpm * IF(beatmap_pp.mods & 64, 1.5, 1) BETWEEN :min_bpm AND :max_bpm
+			AND beatmaps.hit_length / CASE WHEN beatmap_pp.mods & 64 THEN 1.5 WHEN beatmap_pp.mods & 256 THEN 0.75 ELSE 1 END BETWEEN :min_length AND :max_length
+			AND beatmaps.bpm * CASE WHEN beatmap_pp.mods & 64 THEN 1.5 WHEN beatmap_pp.mods & 256 THEN 0.75 ELSE 1 END BETWEEN :min_bpm AND :max_bpm
 			AND (:key_count = 0 OR beatmaps.key_count = :key_count)
 			AND played.beatmap_id IS NULL
 			AND (:word_1 = '%' OR beatmaps.search_text LIKE :word_1)

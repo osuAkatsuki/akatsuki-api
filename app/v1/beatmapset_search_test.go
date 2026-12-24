@@ -85,25 +85,24 @@ func TestBeatmapsetSearchPages(t *testing.T) {
 	}
 }
 
-func TestFoundSetShowsItsLastNomination(t *testing.T) {
+func TestFoundSetShowsWhoNominatedItsPick(t *testing.T) {
 	rows := []difficultyRow{
 		{BeatmapID: 12, SongName: "xi - Second [Easy]", nomination: nomination{
-			ChangeID: pointer(90), NominatorID: pointer(7), NominatorName: pointer("gxsty")}},
+			NominatorID: pointer(7), NominatorName: pointer("gxsty")}},
 		{BeatmapID: 11, SongName: "xi - First [Hard]", nomination: nomination{
-			ChangeID: pointer(80), NominatorID: pointer(8), NominatorName: pointer("daph")}},
-		{BeatmapID: 13, SongName: "xi - Third [Hidden]", nomination: nomination{ChangeID: pointer(95)}},
+			NominatorID: pointer(8), NominatorName: pointer("daph")}},
+		{BeatmapID: 13, SongName: "xi - Third [Hidden]"},
 	}
 	for _, test := range []struct {
-		name string
-		set  foundSet
-		rows []difficultyRow
-		want string
+		name   string
+		picked int
+		want   string
 	}{
-		{"the last one of all", foundSet{}, rows[:2], "gxsty"},
-		{"the last one of those that fit", foundSet{ChangeID: pointer(80)}, rows, "daph"},
-		{"nobody if the profile is hidden", foundSet{}, rows, ""},
+		{"who nominated it, though another one was later", 11, "daph"},
+		{"who nominated the other one", 12, "gxsty"},
+		{"nobody if the profile is hidden", 13, ""},
 	} {
-		got := test.set.with(test.rows)
+		got := foundSet{pick: pick{BeatmapID: test.picked}}.with(rows)
 		name := ""
 		if got.NominatedBy != nil {
 			name = got.NominatedBy.Username
@@ -111,7 +110,7 @@ func TestFoundSetShowsItsLastNomination(t *testing.T) {
 		if name != test.want {
 			t.Errorf("%s: nominated by %q, want %q", test.name, name, test.want)
 		}
-		if got.Title != "First" || len(got.Difficulties) != len(test.rows) {
+		if got.Title != "First" || len(got.Difficulties) != len(rows) {
 			t.Errorf("%s: %q with %d difficulties", test.name, got.Title, len(got.Difficulties))
 		}
 	}

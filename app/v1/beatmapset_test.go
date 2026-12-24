@@ -5,7 +5,7 @@ import "testing"
 func TestSetDifficultyHasItsStatuses(t *testing.T) {
 	beatmap := serviceBeatmap{BeatmapID: 11, FileMD5: "new"}
 	ours := savedBeatmap{MD5: "new", PlayCount: 9, PassCount: 4, Status: 5, OsuStatus: -1, nomination: nomination{
-		ChangeID: pointer(90), NominatorID: pointer(7), NominatorName: pointer("gxsty")}}
+		NominatorID: pointer(7), NominatorName: pointer("gxsty")}}
 	older := ours
 	older.MD5 = "old"
 	for _, test := range []struct {

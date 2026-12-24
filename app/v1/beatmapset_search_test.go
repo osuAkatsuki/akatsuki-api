@@ -147,6 +147,9 @@ func TestBeatmapsetSearchFindsEverySetOnlyWithoutLimits(t *testing.T) {
 			t.Errorf("%s=%s is ignored", name, value)
 		}
 	}
+	if searchFor(t, map[string]string{"sort": "newest", "mode": "3", "keys": "7"}).findsEverySet() {
+		t.Error("the keys are ignored")
+	}
 	for _, sort := range []string{"popular", "pp"} {
 		if searchFor(t, map[string]string{"sort": sort}).findsEverySet() {
 			t.Errorf("sorted by %s, it also finds what nobody farms", sort)
@@ -187,6 +190,7 @@ func TestBeatmapsetSearchRefuses(t *testing.T) {
 	}
 	for _, query := range []map[string]string{
 		{"tags": "tech"}, {"tags": "0"}, {"sort": "match"}, {"status": "loved", "sort": "pp"},
+		{"mode": "3", "keys": "0"}, {"mode": "3", "keys": "19"}, {"mode": "3", "keys": "4K"}, {"mode": "0", "keys": "4"},
 	} {
 		if _, refusal := beatmapsetSearchFromQuery(0, func(name string) string { return query[name] }); refusal == nil {
 			t.Errorf("%v was accepted", query)

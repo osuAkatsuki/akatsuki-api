@@ -178,7 +178,8 @@ func createUser(db *sqlx.DB, username string, email string, password string) (in
 
 type verificationResponse struct {
 	common.ResponseBase
-	Verified bool `json:"verified"`
+	Username string `json:"username"`
+	Verified bool   `json:"verified"`
 	// Allowed is false if the game found out that the person had an account already.
 	Allowed bool `json:"allowed"`
 }
@@ -186,12 +187,13 @@ type verificationResponse struct {
 // RegistrationVerificationGET tells if a new account was verified. Only the browser that made it may ask.
 func RegistrationVerificationGET(md common.MethodData) common.CodeMessager {
 	userID := common.Int(md.Query("user_id"))
+	var username string
 	var privileges uint64
 	err := md.DB.QueryRow(`
-		SELECT users.privileges
+		SELECT users.username, users.privileges
 		FROM identity_tokens INNER JOIN users ON users.id = identity_tokens.userid
 		WHERE identity_tokens.token = ? AND users.id = ?
-		LIMIT 1`, string(md.Ctx.Request.Header.Cookie(identityCookie)), userID).Scan(&privileges)
+		LIMIT 1`, string(md.Ctx.Request.Header.Cookie(identityCookie)), userID).Scan(&username, &privileges)
 	if err == sql.ErrNoRows {
 		return common.Refuse(403, "not_yours", "This isn't your account.")
 	}
@@ -201,6 +203,7 @@ func RegistrationVerificationGET(md common.MethodData) common.CodeMessager {
 	}
 	return verificationResponse{
 		ResponseBase: common.ResponseBase{Code: 200},
+		Username:     username,
 		Verified:     common.UserPrivileges(privileges)&common.UserPrivilegePendingVerification == 0,
 		Allowed:      common.UserPrivileges(privileges)&common.UserPrivilegeNormal != 0,
 	}

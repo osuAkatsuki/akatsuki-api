@@ -20,6 +20,7 @@ require (
 	golang.org/x/exp v0.0.0-20231110203233-9a3e6036ecaa
 	golang.org/x/image v0.49.0
 	golang.org/x/net v0.65.0
+	golang.org/x/sync v0.25.0
 	gopkg.in/redis.v5 v5.2.9
 	gopkg.in/thehowl/go-osuapi.v1 v1.0.0-20170312091738-23480db9e43c
 	zxq.co/ripple/ocl v0.0.0-20190423081600-ba6c1b2f7885

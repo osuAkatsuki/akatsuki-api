@@ -1,7 +1,14 @@
 package v1
 
 import (
+	"encoding/json"
+	"fmt"
+	"strconv"
+	"time"
+
 	"github.com/jmoiron/sqlx"
+	"golang.org/x/sync/singleflight"
+	"gopkg.in/redis.v5"
 
 	"github.com/osuAkatsuki/akatsuki-api/common"
 )
@@ -36,6 +43,37 @@ func tagsOfMode(db *sqlx.DB, mode int) ([]beatmapTag, error) {
 	return tags, db.Select(&tags, tagsQuery, fewestTagVotes, mode)
 }
 
+// tagsLifetime is how long the counts are remembered. They only change when tags
+// are imported, or when a beatmap is ranked, loved or unranked.
+const tagsLifetime = time.Hour
+
+var tagsBeingRead singleflight.Group
+
+// rememberedTagsOfMode reads the tags from redis, or counts them if they aren't
+// there. Counting takes MySQL half a second, so requests that come in meanwhile
+// wait for that answer, also while redis is down.
+func rememberedTagsOfMode(r *redis.Client, db *sqlx.DB, mode int) ([]beatmapTag, error) {
+	tags, err, _ := tagsBeingRead.Do(strconv.Itoa(mode), func() (any, error) {
+		key := fmt.Sprintf("api:beatmap_tags:%d", mode)
+		var tags []beatmapTag
+		if cached, err := r.Get(key).Bytes(); err == nil && json.Unmarshal(cached, &tags) == nil {
+			return tags, nil
+		}
+		tags, err := tagsOfMode(db, mode)
+		if err != nil {
+			return nil, err
+		}
+		if answer, err := json.Marshal(tags); err == nil {
+			r.Set(key, answer, tagsLifetime)
+		}
+		return tags, nil
+	})
+	if err != nil {
+		return nil, err
+	}
+	return tags.([]beatmapTag), nil
+}
+
 type beatmapTagsResponse struct {
 	common.ResponseBase
 	Tags []beatmapTag `json:"tags"`
@@ -48,7 +86,7 @@ func BeatmapTagsGET(md common.MethodData) common.CodeMessager {
 	if mode < 0 || mode > 3 {
 		return common.Refuse(400, "wrong_mode", "The mode has to be from 0 to 3.")
 	}
-	tags, err := tagsOfMode(md.DB, mode)
+	tags, err := rememberedTagsOfMode(md.R, md.DB, mode)
 	if err != nil {
 		md.Err(err)
 		return Err500

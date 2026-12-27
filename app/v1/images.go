@@ -23,7 +23,8 @@ const (
 	maxImageSide   = 4096
 	maxImagePixels = 12_000_000
 
-	avatarSide = 256
+	avatarSide   = 256
+	clanIconSide = 256
 )
 
 var (
@@ -227,29 +228,39 @@ func shrink(original image.Image, side int) image.Image {
 
 // UsersSelfAvatarPOST saves the image in the body as the player's avatar.
 func UsersSelfAvatarPOST(md common.MethodData) common.CodeMessager {
-	content := md.Ctx.PostBody()
-	if _, err := imageFormat(content); err != nil {
-		return refuseImage(err)
+	avatar, refusal := uploadedPNGWithin(md, avatarSide)
+	if refusal != nil {
+		return refusal
 	}
-	done := openImages()
-	if done == nil {
-		return errBusy
-	}
-	defer done()
-	uploaded, _, err := image.Decode(bytes.NewReader(content))
-	if err != nil {
-		return refuseImage(err)
-	}
-	var avatar bytes.Buffer
-	if err := png.Encode(&avatar, shrink(uploaded, avatarSide)); err != nil {
-		md.Err(err)
-		return Err500
-	}
-	if err := storage.Put(fmt.Sprintf("avatars/%d.png", md.ID()), "image/png", avatar.Bytes()); err != nil {
+	if err := storage.Put(fmt.Sprintf("avatars/%d.png", md.ID()), "image/png", avatar); err != nil {
 		md.Err(err)
 		return Err500
 	}
 	return common.SimpleResponse(200, "Your avatar was changed.")
+}
+
+// uploadedPNGWithin checks the image in the body, and returns it as a PNG that fits into a square of side pixels, with
+// the same proportions.
+func uploadedPNGWithin(md common.MethodData, side int) ([]byte, common.CodeMessager) {
+	content := md.Ctx.PostBody()
+	if _, err := imageFormat(content); err != nil {
+		return nil, refuseImage(err)
+	}
+	done := openImages()
+	if done == nil {
+		return nil, errBusy
+	}
+	defer done()
+	uploaded, _, err := image.Decode(bytes.NewReader(content))
+	if err != nil {
+		return nil, refuseImage(err)
+	}
+	var picture bytes.Buffer
+	if err := png.Encode(&picture, shrink(uploaded, side)); err != nil {
+		md.Err(err)
+		return nil, Err500
+	}
+	return picture.Bytes(), nil
 }
 
 // Types of backgrounds, as profile_backgrounds stores them.

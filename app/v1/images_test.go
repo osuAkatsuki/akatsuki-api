@@ -6,7 +6,12 @@ import (
 	"image/color"
 	"image/gif"
 	"image/jpeg"
+	"image/png"
 	"testing"
+
+	"github.com/valyala/fasthttp"
+
+	"github.com/osuAkatsuki/akatsuki-api/common"
 )
 
 func animation(t *testing.T, frames int, side int) []byte {
@@ -77,5 +82,39 @@ func TestNoFrameIsMissed(t *testing.T) {
 		if _, err := countGIFFrames(whole[:length]); err == nil {
 			t.Errorf("a file that ends after %d bytes was accepted", length)
 		}
+	}
+}
+
+func uploading(content []byte) common.MethodData {
+	var ctx fasthttp.RequestCtx
+	ctx.Request.SetBody(content)
+	return common.MethodData{Ctx: &ctx}
+}
+
+func TestUploadsAreShrunkIntoAPNG(t *testing.T) {
+	var photo bytes.Buffer
+	if err := jpeg.Encode(&photo, image.NewGray(image.Rect(0, 0, 1000, 500)), nil); err != nil {
+		t.Fatal(err)
+	}
+	saved, refusal := uploadedPNGWithin(uploading(photo.Bytes()), 256)
+	if refusal != nil {
+		t.Fatalf("a usual JPEG was refused: %v", refusal)
+	}
+	config, format, err := image.DecodeConfig(bytes.NewReader(saved))
+	if err != nil || format != "png" || config.Width != 256 || config.Height != 128 {
+		t.Errorf("got a %s of %dx%d (%v), want a png of 256x128", format, config.Width, config.Height, err)
+	}
+}
+
+func TestUploadsThatArentImagesAreRefused(t *testing.T) {
+	if _, refusal := uploadedPNGWithin(uploading([]byte("<svg></svg>")), 256); refusal != errNotAnImage {
+		t.Errorf("got %v for an SVG, want %v", refusal, errNotAnImage)
+	}
+	var huge bytes.Buffer
+	if err := png.Encode(&huge, image.NewGray(image.Rect(0, 0, maxImageSide+1, 1))); err != nil {
+		t.Fatal(err)
+	}
+	if _, refusal := uploadedPNGWithin(uploading(huge.Bytes()), 256); refusal != errImageTooBig {
+		t.Errorf("got %v for a huge image, want %v", refusal, errImageTooBig)
 	}
 }

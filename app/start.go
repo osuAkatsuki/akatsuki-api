@@ -166,6 +166,7 @@ func Start(dbO *sqlx.DB) *fhr.Router {
 		r.UploadMethod("/api/v1/users/self/background/image", v1.UsersSelfBackgroundImagePOST)
 		r.SessionPOSTMethod("/api/v1/userpage/preview", v1.UserpagePreviewPOST)
 		r.SessionPOSTMethod("/api/v1/clans/create", v1.ClanCreatePOST)
+		r.UploadMethod("/api/v1/clans/self/icon", v1.ClansSelfIconPOST)
 		r.POSTMethod("/api/v1/users/self/userpage", v1.UserSelfUserpagePOST, common.PrivilegeWrite)
 		r.POSTMethod("/api/v1/clans/join", v1.ClanJoinPOST, common.PrivilegeWrite)
 		r.POSTMethod("/api/v1/clans/invite", v1.ClanGenerateInvitePOST, common.PrivilegeWrite)

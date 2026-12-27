@@ -419,9 +419,8 @@ func ClanSettingsPOST(md common.MethodData) common.CodeMessager {
 		Tag         string `json:"tag,omitempty"`
 		Name        string `json:"name,omitempty"`
 		Description string `json:"desc,omitempty"`
-		// Icon        string `json:"icon,omitempty"`
-		Background string `json:"bg,omitempty"`
-		Status     int    `json:"status"`
+		Background  string `json:"bg,omitempty"`
+		Status      int    `json:"status"`
 	}{}
 
 	md.Unmarshal(&u)
@@ -430,13 +429,6 @@ func ClanSettingsPOST(md common.MethodData) common.CodeMessager {
 	u.Description = common.WithoutOldDomain(u.Description)
 	u.Background = common.WithoutOldDomain(u.Background)
 
-	// TODO: this should probably be an uploaded image to be safer..
-	/* if u.Icon != "" {
-		match, _ := regexp.MatchString(`^https?://(?:www\.)?.+\..+/.+\.(?:jpeg|jpg|png)/?$`, u.Icon)
-		if !match {
-			return common.SimpleResponse(200, "invalid icon url")
-		}
-	} */
 	if !clanNameRegex.MatchString(u.Name) {
 		return common.Refuse(400, "name_invalid", "Your clans name must contain alphanumerical characters, spaces, or any of _[]-.")
 	} else if md.DB.QueryRow("SELECT 1 FROM clans WHERE name = ? AND id != ?", u.Name, c.ID).Scan(new(int)) != sql.ErrNoRows {

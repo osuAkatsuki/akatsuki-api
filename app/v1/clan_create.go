@@ -54,7 +54,6 @@ func ClanCreatePOST(md common.MethodData) common.CodeMessager {
 		Name        string `json:"name"`
 		Tag         string `json:"tag"`
 		Description string `json:"description"`
-		Icon        string `json:"icon"`
 	}
 	if md.Unmarshal(&request) != nil {
 		return ErrBadJSON
@@ -101,8 +100,8 @@ func ClanCreatePOST(md common.MethodData) common.CodeMessager {
 		}
 		result, err := tx.Exec(`
 			INSERT INTO clans (name, description, icon, tag, owner, invite, status)
-			VALUES (?, ?, ?, ?, ?, ?, ?)`,
-			name, common.WithoutOldDomain(request.Description), common.WithoutOldDomain(request.Icon), tag, md.ID(), common.RandomString(8), ClanInviteOnly)
+			VALUES (?, ?, '', ?, ?, ?, ?)`,
+			name, common.WithoutOldDomain(request.Description), tag, md.ID(), common.RandomString(8), ClanInviteOnly)
 		if err != nil {
 			return err
 		}

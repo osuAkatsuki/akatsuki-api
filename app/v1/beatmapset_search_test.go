@@ -128,26 +128,27 @@ func TestBeatmapsetSearchTakesTags(t *testing.T) {
 	}
 }
 
-// A query that another search is meant for would ignore the tags, or the order.
+// A query that's meant for other searches would ignore the tags or the text, or
+// sort by something else.
 func TestBeatmapsetSearchStartsWithWhatFindsTheSetsFastest(t *testing.T) {
 	for _, test := range []struct {
 		name  string
 		query map[string]string
-		want  string
+		want  []string
 	}{
-		{"nothing", nil, farmedSetsQuery},
-		{"pp and mods", map[string]string{"sort": "pp", "mods": "64"}, farmedSetsQuery},
-		{"newest", map[string]string{"sort": "newest", "mods": "8"}, newestSetsQuery},
-		{"loved", map[string]string{"status": "loved"}, newestSetsQuery},
-		{"plays", map[string]string{"sort": "plays", "only_akatsuki": "1"}, mostPlayedSetsQuery},
-		{"last nominated", map[string]string{"sort": "newest", "only_akatsuki": "1"}, matchingSetsQuery},
-		{"a text", map[string]string{"q": "night"}, matchingSetsQuery},
-		{"a text, by plays", map[string]string{"q": "night", "sort": "plays"}, matchingSetsQuery},
-		{"best match", map[string]string{"tags": "15", "sort": "match"}, taggedSetsQuery},
-		{"a tag, by plays", map[string]string{"tags": "15", "sort": "plays"}, taggedSetsQuery},
-		{"a tag and a text", map[string]string{"tags": "15", "q": "night", "sort": "newest"}, taggedSetsQuery},
+		{"nothing", nil, []string{farmedSetsQuery}},
+		{"pp and mods", map[string]string{"sort": "pp", "mods": "64"}, []string{farmedSetsQuery}},
+		{"newest", map[string]string{"sort": "newest", "mods": "8"}, []string{newestSetsQuery, matchingSetsQuery}},
+		{"loved", map[string]string{"status": "loved"}, []string{newestSetsQuery, matchingSetsQuery}},
+		{"plays", map[string]string{"sort": "plays", "only_akatsuki": "1"}, []string{mostPlayedSetsQuery, matchingSetsQuery}},
+		{"last nominated", map[string]string{"sort": "newest", "only_akatsuki": "1"}, []string{matchingSetsQuery}},
+		{"a text", map[string]string{"q": "night"}, []string{matchingSetsQuery}},
+		{"a text, by plays", map[string]string{"q": "night", "sort": "plays"}, []string{matchingSetsQuery}},
+		{"best match", map[string]string{"tags": "15", "sort": "match"}, []string{taggedSetsQuery}},
+		{"a tag, by plays", map[string]string{"tags": "15", "sort": "plays"}, []string{taggedSetsQuery}},
+		{"a tag and a text", map[string]string{"tags": "15", "q": "night", "sort": "newest"}, []string{taggedSetsQuery}},
 	} {
-		if searchFor(t, test.query).setsQuery() != test.want {
+		if !slices.Equal(searchFor(t, test.query).setsQueries(), test.want) {
 			t.Errorf("%s starts with something else", test.name)
 		}
 	}

@@ -1,6 +1,7 @@
 package v1
 
 import (
+	"slices"
 	"strings"
 	"testing"
 )
@@ -127,32 +128,58 @@ func TestBeatmapsetSearchTakesTags(t *testing.T) {
 	}
 }
 
-// Finding every set doesn't look at the difficulties, so anything that limits
-// those has to go the other way.
-func TestBeatmapsetSearchFindsEverySetOnlyWithoutLimits(t *testing.T) {
-	for _, everything := range []map[string]string{
-		{"sort": "newest"},
-		{"sort": "plays", "mode": "3", "only_akatsuki": "1", "p": "4"},
-		{"status": "loved", "playstyle": "1"},
+// A query that's meant for other searches would ignore the tags or the text, or
+// sort by something else.
+func TestBeatmapsetSearchStartsWithWhatFindsTheSetsFastest(t *testing.T) {
+	for _, test := range []struct {
+		name  string
+		query map[string]string
+		want  []string
+	}{
+		{"nothing", nil, []string{farmedSetsQuery}},
+		{"pp and mods", map[string]string{"sort": "pp", "mods": "64"}, []string{farmedSetsQuery}},
+		{"newest", map[string]string{"sort": "newest", "mods": "8"}, []string{newestSetsQuery, matchingSetsQuery}},
+		{"loved", map[string]string{"status": "loved"}, []string{newestSetsQuery, matchingSetsQuery}},
+		{"plays", map[string]string{"sort": "plays", "only_akatsuki": "1"}, []string{mostPlayedSetsQuery, matchingSetsQuery}},
+		{"last nominated", map[string]string{"sort": "newest", "only_akatsuki": "1"}, []string{matchingSetsQuery}},
+		{"a text", map[string]string{"q": "night"}, []string{matchingSetsQuery}},
+		{"a text, by plays", map[string]string{"q": "night", "sort": "plays"}, []string{matchingSetsQuery}},
+		{"best match", map[string]string{"tags": "15", "sort": "match"}, []string{taggedSetsQuery}},
+		{"a tag, by plays", map[string]string{"tags": "15", "sort": "plays"}, []string{taggedSetsQuery}},
+		{"a tag and a text", map[string]string{"tags": "15", "q": "night", "sort": "newest"}, []string{taggedSetsQuery}},
 	} {
-		if !searchFor(t, everything).findsEverySet() {
-			t.Errorf("%v doesn't find every set", everything)
+		if !slices.Equal(searchFor(t, test.query).setsQueries(), test.want) {
+			t.Errorf("%s starts with something else", test.name)
 		}
 	}
-	for name, value := range map[string]string{
-		"q": "xi", "mods": "0", "tags": "15", "not_played": "1", "min_pp": "1", "max_pp": "1",
-		"min_stars": "1", "max_stars": "1", "min_length": "1", "max_length": "1", "min_bpm": "1", "max_bpm": "1",
+}
+
+// The queries are written out in full, so a filter that's added to one has to be
+// added to all. Otherwise it's ignored in some searches, or the picked difficulty
+// doesn't fit.
+func TestEveryBeatmapsetSearchQueryHasEveryFilter(t *testing.T) {
+	filters := []string{
+		":mode", ":loved", ":playstyle", ":usual_mods", ":mods", ":any_pp", ":min_pp", ":max_pp",
+		":any_stars", ":min_stars", ":max_stars", ":min_length", ":max_length", ":min_bpm", ":max_bpm",
+		":key_count", ":only_here", ":not_played_by",
+	}
+	words := []string{":word_1", ":word_2", ":word_3", ":word_4", ":word_5", ":word_6"}
+	tags := []string{":tag_1", ":tag_2", ":tag_3", ":tag_count"}
+	for name, test := range map[string]struct {
+		query   string
+		filters [][]string
+	}{
+		"newest":      {newestSetsQuery, [][]string{filters}},
+		"most played": {mostPlayedSetsQuery, [][]string{filters}},
+		"farmed":      {farmedSetsQuery, [][]string{filters}},
+		"matching":    {matchingSetsQuery, [][]string{filters, words}},
+		"tagged":      {taggedSetsQuery, [][]string{filters, words, tags}},
+		"picks":       {picksQuery, [][]string{filters, words, tags}},
 	} {
-		if searchFor(t, map[string]string{"sort": "newest", name: value}).findsEverySet() {
-			t.Errorf("%s=%s is ignored", name, value)
-		}
-	}
-	if searchFor(t, map[string]string{"sort": "newest", "mode": "3", "keys": "7"}).findsEverySet() {
-		t.Error("the keys are ignored")
-	}
-	for _, sort := range []string{"popular", "pp"} {
-		if searchFor(t, map[string]string{"sort": sort}).findsEverySet() {
-			t.Errorf("sorted by %s, it also finds what nobody farms", sort)
+		for _, filter := range slices.Concat(test.filters...) {
+			if !strings.Contains(test.query, filter) {
+				t.Errorf("the query for %s ignores %s", name, filter)
+			}
 		}
 	}
 }

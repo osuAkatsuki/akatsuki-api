@@ -37,7 +37,8 @@ type foundBeatmapset struct {
 	Title  string `json:"title"`
 	// Creator is empty if it isn't known.
 	Creator string `json:"creator"`
-	// PlayCount is of the difficulties that fit.
+	// PlayCount is of all ranked difficulties of the mode, or of all loved ones, also
+	// those that don't fit.
 	PlayCount int `json:"play_count"`
 	// NominatedBy is who last gave the picked difficulty a status that it
 	// doesn't have on osu!. It's null if nobody did, or if their profile is
@@ -70,8 +71,8 @@ type pick struct {
 
 type beatmapsetSearchResponse struct {
 	common.ResponseBase
-	// Found is how many there are on all pages. It's 0 for a page after the last one.
-	Found       int               `json:"found"`
+	// HasMore tells whether there's another page after this one.
+	HasMore     bool              `json:"has_more"`
 	Beatmapsets []foundBeatmapset `json:"beatmapsets"`
 }
 
@@ -83,7 +84,7 @@ const (
 	longestSearch = 300
 )
 
-// beatmapsetSearch has the values of the query below.
+// beatmapsetSearch has the values of the queries below.
 type beatmapsetSearch struct {
 	Mode int `db:"mode"`
 	// OnlyHere leaves out those that have the same status on osu!.
@@ -132,35 +133,137 @@ type beatmapsetSearch struct {
 	Length int    `db:"length"`
 }
 
-// searchQuery finds the sets with a difficulty that fits everything. The time
+// The queries below find a page of sets with a difficulty that fits everything.
+// Which ones are used depends on what finds them fastest (see setsQueries). The time
 // limit, in milliseconds, keeps a search from slowing down the game. Approved is
 // the same as ranked, except for its name.
 //
-// Sorted by how many farm them or by pp, and without a text, it only looks at
-// what somebody has among their best plays: that's a small part, and without the
-// beatmaps that give thousands of pp because nobody can play them.
+// beatmap_pp has a row for each of 18 combinations of mods and each playstyle, and
+// most of it isn't in memory. So it's only read from indexes that have those of one
+// combination, or those with the usual mods, next to each other. Looking up tens of
+// thousands of beatmaps anywhere else takes seconds.
 //
-// Newer sets have higher ids. That's also the only thing that says how new
-// those are that osu! ranked or loved. Those that only Akatsuki did are sorted by
-// when that was, and the last nominated difficulty of each is picked.
+// What got its status since performance-service last looked has no row there yet.
+// It's found without mods, unless the pp or the stars matter.
 //
-// It reads the pp from one of the indexes of beatmap_pp, and joins it in memory
-// with what it reads from beatmaps_idx_search. The hints keep MySQL from looking
-// up 200,000 beatmaps one by one, which takes seconds if they aren't in memory.
-// That only works while everything it needs is in these indexes. The key count
-// isn't, so it's looked up last, and only if it's asked for.
+// The scores of a player are read as a list if many beatmaps may have to be
+// compared with them, and looked up for each beatmap if it's only a few.
+
+// newestSetsQuery looks at one set after the other, and stops when it has enough.
+// It only looks at the newest 2,000: if a page of them doesn't fit, hardly any do,
+// and matchingSetsQuery finds those faster.
 //
-// What a player has played is joined as a list, or MySQL may look through all
-// their scores for each beatmap. Their index keeps it from reading failed ones.
+// Newer sets have higher ids. That's also the only thing that says how new those
+// are that osu! ranked or loved.
 //
-// The last change is looked up for each beatmap, as a CTE would have to read the
-// changes of all beatmaps first, which takes about 0.25 seconds.
-const searchQuery = `
+// The hint keeps MySQL from looking for the difficulties of all sets first.
+//
+// A player's scores are looked up last. That's why it names beatmap_pp.mode instead
+// of :mode.
+const newestSetsQuery = `
+	SELECT /*+ MAX_EXECUTION_TIME(3000) NO_SEMIJOIN(@fitting) */ sets.beatmapset_id
+	FROM beatmapset_play_counts sets
+	WHERE sets.mode = :mode AND sets.is_loved = :loved
+		AND sets.beatmapset_id >= COALESCE((
+			SELECT beatmapset_id FROM beatmapset_play_counts
+			WHERE mode = :mode AND is_loved = :loved
+			ORDER BY beatmapset_id DESC
+			LIMIT 2000, 1
+		), 0)
+		AND EXISTS (
+			SELECT /*+ QB_NAME(fitting) */ 1
+			FROM beatmaps FORCE INDEX (beatmapset_id)
+			LEFT JOIN beatmap_pp FORCE INDEX (beatmap_pp_idx_with_mods, beatmap_pp_idx_with_usual_mods)
+				ON beatmap_pp.beatmap_id = beatmaps.beatmap_id AND beatmap_pp.playstyle = :playstyle
+				AND ((:usual_mods AND beatmap_pp.is_usual = 1) OR (NOT :usual_mods AND beatmap_pp.mods = :mods))
+			WHERE beatmaps.beatmapset_id = sets.beatmapset_id
+				AND beatmaps.mode = :mode
+				AND beatmaps.ranked IN (IF(:loved, 5, 2), IF(:loved, 5, 3))
+				AND (beatmap_pp.beatmap_id IS NOT NULL OR :usual_mods)
+				AND (:any_pp OR beatmap_pp.pp BETWEEN :min_pp AND :max_pp)
+				AND (:any_stars OR beatmap_pp.stars BETWEEN :min_stars AND :max_stars)
+				AND beatmaps.hit_length / CASE WHEN beatmap_pp.mods & 64 THEN 1.5 WHEN beatmap_pp.mods & 256 THEN 0.75 ELSE 1 END BETWEEN :min_length AND :max_length
+				AND beatmaps.bpm * CASE WHEN beatmap_pp.mods & 64 THEN 1.5 WHEN beatmap_pp.mods & 256 THEN 0.75 ELSE 1 END BETWEEN :min_bpm AND :max_bpm
+				AND (:key_count = 0 OR beatmaps.key_count = :key_count)
+				AND (NOT :only_here OR beatmaps.ranked <> beatmaps.bancho_ranked_status)
+				AND NOT (:not_played_by <> 0 AND :playstyle = 0 AND EXISTS (
+					SELECT 1 FROM scores
+					WHERE scores.beatmap_md5 = beatmaps.beatmap_md5 AND scores.play_mode = COALESCE(beatmap_pp.mode, :mode)
+						AND scores.completed = 3 AND scores.userid = :not_played_by
+				))
+				AND NOT (:not_played_by <> 0 AND :playstyle = 1 AND EXISTS (
+					SELECT 1 FROM scores_relax
+					WHERE scores_relax.beatmap_md5 = beatmaps.beatmap_md5 AND scores_relax.play_mode = COALESCE(beatmap_pp.mode, :mode)
+						AND scores_relax.completed = 3 AND scores_relax.userid = :not_played_by
+				))
+				AND NOT (:not_played_by <> 0 AND :playstyle = 2 AND EXISTS (
+					SELECT 1 FROM scores_ap
+					WHERE scores_ap.beatmap_md5 = beatmaps.beatmap_md5 AND scores_ap.play_mode = COALESCE(beatmap_pp.mode, :mode)
+						AND scores_ap.completed = 3 AND scores_ap.userid = :not_played_by
+				))
+		)
+	ORDER BY sets.beatmapset_id DESC
+	LIMIT :offset, :length`
+
+// mostPlayedSetsQuery is the same as newestSetsQuery in another order. MySQL only
+// reads the sets in the order of an index if the query names exactly that one.
+const mostPlayedSetsQuery = `
+	SELECT /*+ MAX_EXECUTION_TIME(3000) NO_SEMIJOIN(@fitting) */ sets.beatmapset_id
+	FROM beatmapset_play_counts sets
+	WHERE sets.mode = :mode AND sets.is_loved = :loved
+		AND sets.play_count >= COALESCE((
+			SELECT play_count FROM beatmapset_play_counts
+			WHERE mode = :mode AND is_loved = :loved
+			ORDER BY play_count DESC
+			LIMIT 2000, 1
+		), 0)
+		AND EXISTS (
+			SELECT /*+ QB_NAME(fitting) */ 1
+			FROM beatmaps FORCE INDEX (beatmapset_id)
+			LEFT JOIN beatmap_pp FORCE INDEX (beatmap_pp_idx_with_mods, beatmap_pp_idx_with_usual_mods)
+				ON beatmap_pp.beatmap_id = beatmaps.beatmap_id AND beatmap_pp.playstyle = :playstyle
+				AND ((:usual_mods AND beatmap_pp.is_usual = 1) OR (NOT :usual_mods AND beatmap_pp.mods = :mods))
+			WHERE beatmaps.beatmapset_id = sets.beatmapset_id
+				AND beatmaps.mode = :mode
+				AND beatmaps.ranked IN (IF(:loved, 5, 2), IF(:loved, 5, 3))
+				AND (beatmap_pp.beatmap_id IS NOT NULL OR :usual_mods)
+				AND (:any_pp OR beatmap_pp.pp BETWEEN :min_pp AND :max_pp)
+				AND (:any_stars OR beatmap_pp.stars BETWEEN :min_stars AND :max_stars)
+				AND beatmaps.hit_length / CASE WHEN beatmap_pp.mods & 64 THEN 1.5 WHEN beatmap_pp.mods & 256 THEN 0.75 ELSE 1 END BETWEEN :min_length AND :max_length
+				AND beatmaps.bpm * CASE WHEN beatmap_pp.mods & 64 THEN 1.5 WHEN beatmap_pp.mods & 256 THEN 0.75 ELSE 1 END BETWEEN :min_bpm AND :max_bpm
+				AND (:key_count = 0 OR beatmaps.key_count = :key_count)
+				AND (NOT :only_here OR beatmaps.ranked <> beatmaps.bancho_ranked_status)
+				AND NOT (:not_played_by <> 0 AND :playstyle = 0 AND EXISTS (
+					SELECT 1 FROM scores
+					WHERE scores.beatmap_md5 = beatmaps.beatmap_md5 AND scores.play_mode = COALESCE(beatmap_pp.mode, :mode)
+						AND scores.completed = 3 AND scores.userid = :not_played_by
+				))
+				AND NOT (:not_played_by <> 0 AND :playstyle = 1 AND EXISTS (
+					SELECT 1 FROM scores_relax
+					WHERE scores_relax.beatmap_md5 = beatmaps.beatmap_md5 AND scores_relax.play_mode = COALESCE(beatmap_pp.mode, :mode)
+						AND scores_relax.completed = 3 AND scores_relax.userid = :not_played_by
+				))
+				AND NOT (:not_played_by <> 0 AND :playstyle = 2 AND EXISTS (
+					SELECT 1 FROM scores_ap
+					WHERE scores_ap.beatmap_md5 = beatmaps.beatmap_md5 AND scores_ap.play_mode = COALESCE(beatmap_pp.mode, :mode)
+						AND scores_ap.completed = 3 AND scores_ap.userid = :not_played_by
+				))
+		)
+	ORDER BY sets.play_count DESC, sets.beatmapset_id DESC
+	LIMIT :offset, :length`
+
+// taggedSetsQuery starts with the beatmaps that have all of the tags, which are a
+// few thousand at most.
+//
+// Sorted by pp, without a text, it leaves out what nobody farms, as
+// farmedSetsQuery does.
+const taggedSetsQuery = `
 	WITH tagged AS (
-		SELECT beatmap_id, COUNT(*) AS tags, SUM(strength) AS strength
+		SELECT beatmap_id, SUM(strength) AS strength
 		FROM beatmap_tags
 		WHERE tag_id IN (:tag_1, :tag_2, :tag_3) AND votes >= 2
 		GROUP BY beatmap_id
+		HAVING COUNT(*) = :tag_count
 	),
 	played AS (
 		SELECT beatmaps.beatmap_id
@@ -183,87 +286,19 @@ const searchQuery = `
 		WHERE :not_played_by <> 0 AND :playstyle = 2
 			AND scores_ap.userid = :not_played_by
 			AND scores_ap.play_mode = :mode AND scores_ap.completed = 3
-	),
-	fitting AS (
-		SELECT /*+ JOIN_ORDER(beatmap_pp, beatmaps, with_keys) */
-			beatmaps.beatmapset_id, beatmaps.beatmap_id, beatmaps.playcount AS play_count,
-			last_change.id AS change_id,
-			beatmap_pp.mods, beatmap_pp.pp, beatmap_pp.stars, beatmap_pp.popularity,
-			tagged.strength AS tag_match,
-			ROW_NUMBER() OVER (
-				PARTITION BY beatmaps.beatmapset_id
-				ORDER BY
-					IF(:sort = 'match', tagged.strength, 0) DESC,
-					IF(:sort = 'newest', last_change.id, 0) DESC,
-					IF(:sort = 'pp', beatmap_pp.pp, beatmap_pp.popularity) DESC,
-					beatmap_pp.pp DESC, beatmap_pp.stars DESC, beatmap_pp.beatmap_id
-			) AS place
-		FROM beatmap_pp
-		JOIN beatmaps FORCE INDEX FOR JOIN (beatmaps_idx_search) ON beatmaps.beatmap_id = beatmap_pp.beatmap_id
-		LEFT JOIN beatmaps with_keys
-			ON :key_count <> 0 AND with_keys.beatmap_id = beatmap_pp.beatmap_id
-		LEFT JOIN tagged ON tagged.beatmap_id = beatmap_pp.beatmap_id
-		LEFT JOIN beatmap_status_changes last_change
-			ON :only_here
-			AND last_change.id = (
-				SELECT MAX(id) FROM beatmap_status_changes
-				WHERE beatmap_id = beatmaps.beatmap_id
-			)
-			AND last_change.status = beatmaps.ranked
-		LEFT JOIN played ON played.beatmap_id = beatmap_pp.beatmap_id
-		WHERE beatmap_pp.mode = :mode AND beatmaps.mode = :mode
-			AND beatmap_pp.playstyle = :playstyle
-			AND ((:usual_mods AND beatmap_pp.is_usual = 1) OR (NOT :usual_mods AND beatmap_pp.mods = :mods))
-			AND (:any_pp OR beatmap_pp.pp BETWEEN :min_pp AND :max_pp)
-			AND (:any_stars OR beatmap_pp.stars BETWEEN :min_stars AND :max_stars)
-			AND (:tag_count = 0 OR tagged.tags = :tag_count)
-			AND beatmap_pp.best_plays >= IF(:word_1 = '%' AND (:sort = 'pp' OR (:sort = 'popular' AND :tag_count = 0)), 1, 0)
-			AND beatmaps.ranked IN (IF(:loved, 5, 2), IF(:loved, 5, 3))
-			AND beatmaps.hit_length / CASE WHEN beatmap_pp.mods & 64 THEN 1.5 WHEN beatmap_pp.mods & 256 THEN 0.75 ELSE 1 END BETWEEN :min_length AND :max_length
-			AND beatmaps.bpm * CASE WHEN beatmap_pp.mods & 64 THEN 1.5 WHEN beatmap_pp.mods & 256 THEN 0.75 ELSE 1 END BETWEEN :min_bpm AND :max_bpm
-			AND (:key_count = 0 OR with_keys.key_count = :key_count)
-			AND played.beatmap_id IS NULL
-			AND (:word_1 = '%' OR beatmaps.search_text LIKE :word_1)
-			AND (:word_2 = '%' OR beatmaps.search_text LIKE :word_2)
-			AND (:word_3 = '%' OR beatmaps.search_text LIKE :word_3)
-			AND (:word_4 = '%' OR beatmaps.search_text LIKE :word_4)
-			AND (:word_5 = '%' OR beatmaps.search_text LIKE :word_5)
-			AND (:word_6 = '%' OR beatmaps.search_text LIKE :word_6)
-			AND (NOT :only_here OR beatmaps.ranked <> beatmaps.bancho_ranked_status)
 	)
-	SELECT /*+ MAX_EXECUTION_TIME(3000) */
-		fitting.beatmapset_id,
-		SUM(fitting.play_count) AS play_count,
-		MAX(IF(fitting.place = 1, fitting.beatmap_id, NULL)) AS beatmap_id,
-		MAX(IF(fitting.place = 1, fitting.mods, NULL)) AS mods,
-		MAX(IF(fitting.place = 1, fitting.pp, NULL)) AS pp,
-		MAX(IF(fitting.place = 1, fitting.stars, NULL)) AS stars,
-		MAX(IF(fitting.place = 1, fitting.popularity, NULL)) AS popularity,
-		COUNT(*) OVER () AS found
-	FROM fitting
-	GROUP BY fitting.beatmapset_id
-	ORDER BY
-		CASE :sort
-			WHEN 'popular' THEN MAX(fitting.popularity)
-			WHEN 'pp' THEN MAX(fitting.pp)
-			WHEN 'match' THEN MAX(fitting.tag_match)
-			WHEN 'plays' THEN SUM(fitting.play_count)
-			ELSE MAX(fitting.change_id)
-		END DESC,
-		fitting.beatmapset_id DESC
-	LIMIT :offset, :length`
-
-// everySetQuery finds the same as searchQuery when nothing limits which
-// difficulties fit. Most visitors who sort by newest or plays want that. It's
-// all in one index, and so many times faster than looking at every difficulty.
-const everySetQuery = `
-	SELECT /*+ MAX_EXECUTION_TIME(3000) */
-		beatmaps.beatmapset_id,
-		SUM(beatmaps.playcount) AS play_count,
-		COUNT(*) OVER () AS found
-	FROM beatmaps FORCE INDEX (beatmaps_idx_search)
+	SELECT /*+ MAX_EXECUTION_TIME(3000) JOIN_ORDER(tagged, beatmaps, beatmap_pp, sets) */
+		beatmaps.beatmapset_id
+	FROM tagged
+	JOIN beatmaps FORCE INDEX (PRIMARY) ON beatmaps.beatmap_id = tagged.beatmap_id
+	LEFT JOIN beatmap_pp FORCE INDEX (beatmap_pp_idx_with_mods, beatmap_pp_idx_with_usual_mods)
+		ON beatmap_pp.beatmap_id = beatmaps.beatmap_id AND beatmap_pp.playstyle = :playstyle
+		AND ((:usual_mods AND beatmap_pp.is_usual = 1) OR (NOT :usual_mods AND beatmap_pp.mods = :mods))
+	JOIN beatmapset_play_counts sets
+		ON sets.mode = :mode AND sets.is_loved = :loved AND sets.beatmapset_id = beatmaps.beatmapset_id
+	LEFT JOIN played ON played.beatmap_id = beatmaps.beatmap_id
 	LEFT JOIN beatmap_status_changes last_change
-		ON :only_here
+		ON :only_here AND :sort = 'newest'
 		AND last_change.id = (
 			SELECT MAX(id) FROM beatmap_status_changes
 			WHERE beatmap_id = beatmaps.beatmap_id
@@ -271,25 +306,179 @@ const everySetQuery = `
 		AND last_change.status = beatmaps.ranked
 	WHERE beatmaps.mode = :mode
 		AND beatmaps.ranked IN (IF(:loved, 5, 2), IF(:loved, 5, 3))
+		AND (:sort <> 'pp' OR :word_1 <> '%' OR beatmap_pp.best_plays >= 1)
+		AND (beatmap_pp.beatmap_id IS NOT NULL OR :usual_mods)
+		AND (:any_pp OR beatmap_pp.pp BETWEEN :min_pp AND :max_pp)
+		AND (:any_stars OR beatmap_pp.stars BETWEEN :min_stars AND :max_stars)
+		AND beatmaps.hit_length / CASE WHEN beatmap_pp.mods & 64 THEN 1.5 WHEN beatmap_pp.mods & 256 THEN 0.75 ELSE 1 END BETWEEN :min_length AND :max_length
+		AND beatmaps.bpm * CASE WHEN beatmap_pp.mods & 64 THEN 1.5 WHEN beatmap_pp.mods & 256 THEN 0.75 ELSE 1 END BETWEEN :min_bpm AND :max_bpm
+		AND (:key_count = 0 OR beatmaps.key_count = :key_count)
+		AND (:word_1 = '%' OR beatmaps.search_text LIKE :word_1)
+		AND (:word_2 = '%' OR beatmaps.search_text LIKE :word_2)
+		AND (:word_3 = '%' OR beatmaps.search_text LIKE :word_3)
+		AND (:word_4 = '%' OR beatmaps.search_text LIKE :word_4)
+		AND (:word_5 = '%' OR beatmaps.search_text LIKE :word_5)
+		AND (:word_6 = '%' OR beatmaps.search_text LIKE :word_6)
 		AND (NOT :only_here OR beatmaps.ranked <> beatmaps.bancho_ranked_status)
+		AND played.beatmap_id IS NULL
 	GROUP BY beatmaps.beatmapset_id
 	ORDER BY
-		IF(:sort = 'plays', SUM(beatmaps.playcount), MAX(last_change.id)) DESC,
+		CASE :sort
+			WHEN 'match' THEN MAX(tagged.strength)
+			WHEN 'popular' THEN MAX(beatmap_pp.popularity)
+			WHEN 'pp' THEN MAX(beatmap_pp.pp)
+			WHEN 'plays' THEN MAX(sets.play_count)
+			ELSE MAX(last_change.id)
+		END DESC,
 		beatmaps.beatmapset_id DESC
 	LIMIT :offset, :length`
 
-// usualPicksQuery returns the difficulties that everySetQuery found in these
-// sets, with their usual mods. Those that most players farm come first, or the
-// last nominated ones if that's what the sets are sorted by. What got its status
-// since performance-service last looked has no pp yet.
-const usualPicksQuery = `
-	SELECT beatmaps.beatmapset_id, beatmaps.beatmap_id, COALESCE(beatmap_pp.mods, 0) AS mods,
-		beatmap_pp.pp, beatmap_pp.stars,
+// farmedSetsQuery only looks at what somebody has among their best plays. That's
+// a small part, and without the beatmaps that give thousands of pp because nobody
+// can play them.
+const farmedSetsQuery = `
+	WITH played AS (
+		SELECT beatmaps.beatmap_id
+		FROM scores FORCE INDEX (scores_idx_userid_play_mode_completed_pp)
+		JOIN beatmaps ON beatmaps.beatmap_md5 = scores.beatmap_md5
+		WHERE :not_played_by <> 0 AND :playstyle = 0
+			AND scores.userid = :not_played_by
+			AND scores.play_mode = :mode AND scores.completed = 3
+		UNION
+		SELECT beatmaps.beatmap_id
+		FROM scores_relax FORCE INDEX (scores_relax_idx_userid_play_mode_completed_pp)
+		JOIN beatmaps ON beatmaps.beatmap_md5 = scores_relax.beatmap_md5
+		WHERE :not_played_by <> 0 AND :playstyle = 1
+			AND scores_relax.userid = :not_played_by
+			AND scores_relax.play_mode = :mode AND scores_relax.completed = 3
+		UNION
+		SELECT beatmaps.beatmap_id
+		FROM scores_ap FORCE INDEX (scores_ap_idx_userid_play_mode_completed_pp)
+		JOIN beatmaps ON beatmaps.beatmap_md5 = scores_ap.beatmap_md5
+		WHERE :not_played_by <> 0 AND :playstyle = 2
+			AND scores_ap.userid = :not_played_by
+			AND scores_ap.play_mode = :mode AND scores_ap.completed = 3
+	)
+	SELECT /*+ MAX_EXECUTION_TIME(3000) JOIN_ORDER(beatmap_pp, beatmaps) */
+		beatmaps.beatmapset_id
+	FROM beatmap_pp
+	JOIN beatmaps FORCE INDEX (PRIMARY) ON beatmaps.beatmap_id = beatmap_pp.beatmap_id
+	LEFT JOIN played ON played.beatmap_id = beatmaps.beatmap_id
+	WHERE beatmap_pp.mode = :mode AND beatmap_pp.playstyle = :playstyle
+		AND ((:usual_mods AND beatmap_pp.is_usual = 1) OR (NOT :usual_mods AND beatmap_pp.mods = :mods))
+		AND beatmap_pp.best_plays >= 1
+		AND beatmaps.mode = :mode
+		AND beatmaps.ranked IN (IF(:loved, 5, 2), IF(:loved, 5, 3))
+		AND (:any_pp OR beatmap_pp.pp BETWEEN :min_pp AND :max_pp)
+		AND (:any_stars OR beatmap_pp.stars BETWEEN :min_stars AND :max_stars)
+		AND beatmaps.hit_length / CASE WHEN beatmap_pp.mods & 64 THEN 1.5 WHEN beatmap_pp.mods & 256 THEN 0.75 ELSE 1 END BETWEEN :min_length AND :max_length
+		AND beatmaps.bpm * CASE WHEN beatmap_pp.mods & 64 THEN 1.5 WHEN beatmap_pp.mods & 256 THEN 0.75 ELSE 1 END BETWEEN :min_bpm AND :max_bpm
+		AND (:key_count = 0 OR beatmaps.key_count = :key_count)
+		AND (NOT :only_here OR beatmaps.ranked <> beatmaps.bancho_ranked_status)
+		AND played.beatmap_id IS NULL
+	GROUP BY beatmaps.beatmapset_id
+	ORDER BY
+		IF(:sort = 'pp', MAX(beatmap_pp.pp), MAX(beatmap_pp.popularity)) DESC,
+		beatmaps.beatmapset_id DESC
+	LIMIT :offset, :length`
+
+// matchingSetsQuery looks at all beatmaps, but only reads them from
+// beatmaps_idx_search. So the key count, which this index doesn't have, comes from
+// with_keys, and only if it's asked for: reading it of every beatmap takes longer
+// than everything else.
+//
+// Those that only Akatsuki ranked or loved are sorted by when that was.
+const matchingSetsQuery = `
+	WITH played AS (
+		SELECT beatmaps.beatmap_id
+		FROM scores FORCE INDEX (scores_idx_userid_play_mode_completed_pp)
+		JOIN beatmaps ON beatmaps.beatmap_md5 = scores.beatmap_md5
+		WHERE :not_played_by <> 0 AND :playstyle = 0
+			AND scores.userid = :not_played_by
+			AND scores.play_mode = :mode AND scores.completed = 3
+		UNION
+		SELECT beatmaps.beatmap_id
+		FROM scores_relax FORCE INDEX (scores_relax_idx_userid_play_mode_completed_pp)
+		JOIN beatmaps ON beatmaps.beatmap_md5 = scores_relax.beatmap_md5
+		WHERE :not_played_by <> 0 AND :playstyle = 1
+			AND scores_relax.userid = :not_played_by
+			AND scores_relax.play_mode = :mode AND scores_relax.completed = 3
+		UNION
+		SELECT beatmaps.beatmap_id
+		FROM scores_ap FORCE INDEX (scores_ap_idx_userid_play_mode_completed_pp)
+		JOIN beatmaps ON beatmaps.beatmap_md5 = scores_ap.beatmap_md5
+		WHERE :not_played_by <> 0 AND :playstyle = 2
+			AND scores_ap.userid = :not_played_by
+			AND scores_ap.play_mode = :mode AND scores_ap.completed = 3
+	)
+	SELECT /*+ MAX_EXECUTION_TIME(3000) JOIN_ORDER(beatmaps, beatmap_pp) */
+		beatmaps.beatmapset_id
+	FROM beatmaps FORCE INDEX (beatmaps_idx_search)
+	LEFT JOIN beatmap_pp FORCE INDEX (beatmap_pp_idx_with_mods, beatmap_pp_idx_with_usual_mods)
+		ON beatmap_pp.beatmap_id = beatmaps.beatmap_id AND beatmap_pp.playstyle = :playstyle
+		AND ((:usual_mods AND beatmap_pp.is_usual = 1) OR (NOT :usual_mods AND beatmap_pp.mods = :mods))
+	LEFT JOIN beatmapset_play_counts sets
+		ON :sort = 'plays' AND sets.mode = :mode AND sets.is_loved = :loved
+		AND sets.beatmapset_id = beatmaps.beatmapset_id
+	LEFT JOIN played ON played.beatmap_id = beatmaps.beatmap_id
+	LEFT JOIN beatmaps with_keys
+		ON :key_count <> 0 AND with_keys.beatmap_id = beatmaps.beatmap_id
+	LEFT JOIN LATERAL (
+		SELECT id, status FROM beatmap_status_changes
+		WHERE :only_here AND :sort = 'newest' AND beatmap_id = beatmaps.beatmap_id
+		ORDER BY id DESC
+		LIMIT 1
+	) last_change ON last_change.status = beatmaps.ranked
+	WHERE beatmaps.mode = :mode
+		AND beatmaps.ranked IN (IF(:loved, 5, 2), IF(:loved, 5, 3))
+		AND (beatmap_pp.beatmap_id IS NOT NULL OR :usual_mods)
+		AND (:any_pp OR beatmap_pp.pp BETWEEN :min_pp AND :max_pp)
+		AND (:any_stars OR beatmap_pp.stars BETWEEN :min_stars AND :max_stars)
+		AND beatmaps.hit_length / CASE WHEN beatmap_pp.mods & 64 THEN 1.5 WHEN beatmap_pp.mods & 256 THEN 0.75 ELSE 1 END BETWEEN :min_length AND :max_length
+		AND beatmaps.bpm * CASE WHEN beatmap_pp.mods & 64 THEN 1.5 WHEN beatmap_pp.mods & 256 THEN 0.75 ELSE 1 END BETWEEN :min_bpm AND :max_bpm
+		AND (:key_count = 0 OR with_keys.key_count = :key_count)
+		AND (:word_1 = '%' OR beatmaps.search_text LIKE :word_1)
+		AND (:word_2 = '%' OR beatmaps.search_text LIKE :word_2)
+		AND (:word_3 = '%' OR beatmaps.search_text LIKE :word_3)
+		AND (:word_4 = '%' OR beatmaps.search_text LIKE :word_4)
+		AND (:word_5 = '%' OR beatmaps.search_text LIKE :word_5)
+		AND (:word_6 = '%' OR beatmaps.search_text LIKE :word_6)
+		AND (NOT :only_here OR beatmaps.ranked <> beatmaps.bancho_ranked_status)
+		AND played.beatmap_id IS NULL
+	GROUP BY beatmaps.beatmapset_id
+	ORDER BY
+		CASE :sort
+			WHEN 'popular' THEN MAX(beatmap_pp.popularity)
+			WHEN 'pp' THEN MAX(beatmap_pp.pp)
+			WHEN 'plays' THEN MAX(sets.play_count)
+			ELSE MAX(last_change.id)
+		END DESC,
+		beatmaps.beatmapset_id DESC
+	LIMIT :offset, :length`
+
+// picksQuery returns the difficulties of these sets that fit, the best one of
+// each first: the one that puts the set where it is, and else the one that most
+// players farm.
+const picksQuery = `
+	WITH tagged AS (
+		SELECT beatmap_id, SUM(strength) AS strength
+		FROM beatmap_tags
+		WHERE tag_id IN (:tag_1, :tag_2, :tag_3) AND votes >= 2
+			AND beatmap_id IN (SELECT beatmap_id FROM beatmaps WHERE beatmapset_id IN (:sets))
+		GROUP BY beatmap_id
+		HAVING COUNT(*) = :tag_count
+	)
+	SELECT /*+ MAX_EXECUTION_TIME(3000) */
+		beatmaps.beatmapset_id, sets.play_count, beatmaps.beatmap_id,
+		COALESCE(beatmap_pp.mods, 0) AS mods, beatmap_pp.pp, beatmap_pp.stars,
 		COALESCE(beatmap_pp.popularity, 0) AS popularity
-	FROM beatmaps
-	LEFT JOIN beatmap_pp
-		ON beatmap_pp.beatmap_id = beatmaps.beatmap_id
-		AND beatmap_pp.playstyle = :playstyle AND beatmap_pp.is_usual = 1
+	FROM beatmaps FORCE INDEX (beatmapset_id)
+	JOIN beatmapset_play_counts sets
+		ON sets.mode = :mode AND sets.is_loved = :loved AND sets.beatmapset_id = beatmaps.beatmapset_id
+	LEFT JOIN beatmap_pp FORCE INDEX (beatmap_pp_idx_with_mods, beatmap_pp_idx_with_usual_mods)
+		ON beatmap_pp.beatmap_id = beatmaps.beatmap_id AND beatmap_pp.playstyle = :playstyle
+		AND ((:usual_mods AND beatmap_pp.is_usual = 1) OR (NOT :usual_mods AND beatmap_pp.mods = :mods))
+	LEFT JOIN tagged ON tagged.beatmap_id = beatmaps.beatmap_id
 	LEFT JOIN beatmap_status_changes last_change
 		ON :only_here AND :sort = 'newest'
 		AND last_change.id = (
@@ -300,13 +489,45 @@ const usualPicksQuery = `
 	WHERE beatmaps.beatmapset_id IN (:sets)
 		AND beatmaps.mode = :mode
 		AND beatmaps.ranked IN (IF(:loved, 5, 2), IF(:loved, 5, 3))
+		AND (:tag_count = 0 OR tagged.beatmap_id IS NOT NULL)
+		AND (:sort <> 'pp' OR :word_1 <> '%' OR beatmap_pp.best_plays >= 1)
+		AND (beatmap_pp.beatmap_id IS NOT NULL OR :usual_mods)
+		AND (:any_pp OR beatmap_pp.pp BETWEEN :min_pp AND :max_pp)
+		AND (:any_stars OR beatmap_pp.stars BETWEEN :min_stars AND :max_stars)
+		AND beatmaps.hit_length / CASE WHEN beatmap_pp.mods & 64 THEN 1.5 WHEN beatmap_pp.mods & 256 THEN 0.75 ELSE 1 END BETWEEN :min_length AND :max_length
+		AND beatmaps.bpm * CASE WHEN beatmap_pp.mods & 64 THEN 1.5 WHEN beatmap_pp.mods & 256 THEN 0.75 ELSE 1 END BETWEEN :min_bpm AND :max_bpm
+		AND (:key_count = 0 OR beatmaps.key_count = :key_count)
+		AND (:word_1 = '%' OR beatmaps.search_text LIKE :word_1)
+		AND (:word_2 = '%' OR beatmaps.search_text LIKE :word_2)
+		AND (:word_3 = '%' OR beatmaps.search_text LIKE :word_3)
+		AND (:word_4 = '%' OR beatmaps.search_text LIKE :word_4)
+		AND (:word_5 = '%' OR beatmaps.search_text LIKE :word_5)
+		AND (:word_6 = '%' OR beatmaps.search_text LIKE :word_6)
 		AND (NOT :only_here OR beatmaps.ranked <> beatmaps.bancho_ranked_status)
-	ORDER BY last_change.id DESC, popularity DESC, pp DESC, stars DESC, beatmaps.beatmap_id`
+		AND NOT (:not_played_by <> 0 AND :playstyle = 0 AND EXISTS (
+			SELECT 1 FROM scores
+			WHERE scores.beatmap_md5 = beatmaps.beatmap_md5 AND scores.play_mode = COALESCE(beatmap_pp.mode, :mode)
+				AND scores.completed = 3 AND scores.userid = :not_played_by
+		))
+		AND NOT (:not_played_by <> 0 AND :playstyle = 1 AND EXISTS (
+			SELECT 1 FROM scores_relax
+			WHERE scores_relax.beatmap_md5 = beatmaps.beatmap_md5 AND scores_relax.play_mode = COALESCE(beatmap_pp.mode, :mode)
+				AND scores_relax.completed = 3 AND scores_relax.userid = :not_played_by
+		))
+		AND NOT (:not_played_by <> 0 AND :playstyle = 2 AND EXISTS (
+			SELECT 1 FROM scores_ap
+			WHERE scores_ap.beatmap_md5 = beatmaps.beatmap_md5 AND scores_ap.play_mode = COALESCE(beatmap_pp.mode, :mode)
+				AND scores_ap.completed = 3 AND scores_ap.userid = :not_played_by
+		))
+	ORDER BY
+		IF(:sort = 'match', tagged.strength, 0) DESC,
+		last_change.id DESC,
+		IF(:sort = 'pp', beatmap_pp.pp, beatmap_pp.popularity) DESC,
+		beatmap_pp.pp DESC, beatmap_pp.stars DESC, beatmaps.beatmap_id`
 
 type foundSet struct {
 	ID        int `db:"beatmapset_id"`
 	PlayCount int `db:"play_count"`
-	Found     int `db:"found"`
 	pick
 }
 
@@ -369,81 +590,88 @@ func (n nomination) by() *nominator {
 	return &nominator{ID: *n.NominatorID, Username: *n.NominatorName}
 }
 
-// findsEverySet tells whether every difficulty with the status fits. Those that
-// are sorted by popular or pp have to be among somebody's best plays.
-func (s beatmapsetSearch) findsEverySet() bool {
-	return (s.Sort == "newest" || s.Sort == "plays") &&
-		s.UsualMods && s.AnyPP && s.AnyStars &&
-		s.MinLength <= 0 && s.MaxLength == math.MaxFloat32 &&
-		s.MinBPM <= 0 && s.MaxBPM == math.MaxFloat32 &&
-		s.TagCount == 0 && s.KeyCount == 0 && s.NotPlayedBy == 0 && s.Word1 == "%"
+// setsQueries returns the queries that find the sets fastest. If the first one
+// doesn't fill the page, the next one has to look.
+func (s beatmapsetSearch) setsQueries() []string {
+	hasText := s.Word1 != "%"
+	switch {
+	case s.TagCount > 0:
+		return []string{taggedSetsQuery}
+	case hasText || (s.OnlyHere && s.Sort == "newest"):
+		return []string{matchingSetsQuery}
+	case s.Sort == "newest":
+		return []string{newestSetsQuery, matchingSetsQuery}
+	case s.Sort == "plays":
+		return []string{mostPlayedSetsQuery, matchingSetsQuery}
+	default:
+		return []string{farmedSetsQuery}
+	}
 }
 
-func findSets(db *sqlx.DB, search beatmapsetSearch) ([]foundSet, error) {
-	query, args, err := sqlx.Named(searchQuery, search)
-	if err != nil {
-		return nil, err
+// findSets returns a page of the sets that fit, each with its pick, and whether
+// there are more after it.
+func findSets(db *sqlx.DB, search beatmapsetSearch) (found []foundSet, hasMore bool, err error) {
+	oneMore := search
+	oneMore.Length++
+	var ids []int
+	for _, setsQuery := range search.setsQueries() {
+		query, args, err := sqlx.Named(setsQuery, oneMore)
+		if err != nil {
+			return nil, false, err
+		}
+		ids = nil
+		if err := db.Select(&ids, query, args...); err != nil {
+			return nil, false, err
+		}
+		if len(ids) > search.Length {
+			break
+		}
 	}
-	var found []foundSet
-	return found, db.Select(&found, query, args...)
-}
+	if len(ids) == 0 {
+		return nil, false, nil
+	}
+	if hasMore = len(ids) > search.Length; hasMore {
+		ids = ids[:search.Length]
+	}
 
-func findEverySet(db *sqlx.DB, search beatmapsetSearch) ([]foundSet, error) {
-	query, args, err := sqlx.Named(everySetQuery, search)
-	if err != nil {
-		return nil, err
-	}
-	var found []foundSet
-	if err := db.Select(&found, query, args...); err != nil || len(found) == 0 {
-		return nil, err
-	}
-
-	ids := make([]int, len(found))
-	for i, set := range found {
-		ids[i] = set.ID
-	}
-	query, args, err = sqlx.Named(usualPicksQuery, struct {
+	query, args, err := sqlx.Named(picksQuery, struct {
 		beatmapsetSearch
 		Sets []int `db:"sets"`
 	}{search, ids})
 	if err != nil {
-		return nil, err
+		return nil, false, err
 	}
 	query, args, err = sqlx.In(query, args...)
 	if err != nil {
-		return nil, err
+		return nil, false, err
 	}
-	var rows []struct {
-		SetID int `db:"beatmapset_id"`
-		pick
+	var fitting []foundSet
+	if err := db.Select(&fitting, query, args...); err != nil {
+		return nil, false, err
 	}
-	if err := db.Select(&rows, query, args...); err != nil {
-		return nil, err
-	}
-	picks := map[int]pick{}
-	for _, row := range rows {
-		if _, isWorse := picks[row.SetID]; !isWorse {
-			picks[row.SetID] = row.pick
+	best := map[int]foundSet{}
+	for _, set := range fitting {
+		if _, isWorse := best[set.ID]; !isWorse {
+			best[set.ID] = set
 		}
 	}
-	for i, set := range found {
-		found[i].pick = picks[set.ID]
+	for _, id := range ids {
+		// One can stop fitting between the two queries.
+		if set, ok := best[id]; ok {
+			found = append(found, set)
+		}
 	}
-	return found, nil
+	return found, hasMore, nil
 }
 
-// searchBeatmapsets returns a page of the sets that fit, and how many there are on all pages.
-func searchBeatmapsets(db *sqlx.DB, search beatmapsetSearch) ([]foundBeatmapset, int, error) {
-	find := findSets
-	if search.findsEverySet() {
-		find = findEverySet
-	}
-	found, err := find(db, search)
+// searchBeatmapsets returns a page of the sets that fit, and whether there are more after it.
+func searchBeatmapsets(db *sqlx.DB, search beatmapsetSearch) (sets []foundBeatmapset, hasMore bool, err error) {
+	found, hasMore, err := findSets(db, search)
 	if err != nil {
-		return nil, 0, err
+		return nil, false, err
 	}
 	if len(found) == 0 {
-		return []foundBeatmapset{}, 0, nil
+		return []foundBeatmapset{}, hasMore, nil
 	}
 
 	ids := make([]int, len(found))
@@ -452,11 +680,11 @@ func searchBeatmapsets(db *sqlx.DB, search beatmapsetSearch) ([]foundBeatmapset,
 	}
 	query, args, err := sqlx.In(difficultiesQuery, ids, search.Mode, search.OnlyHere)
 	if err != nil {
-		return nil, 0, err
+		return nil, false, err
 	}
 	var rows []difficultyRow
 	if err := db.Select(&rows, query, args...); err != nil {
-		return nil, 0, err
+		return nil, false, err
 	}
 	difficulties := map[int][]difficultyRow{}
 	for _, row := range rows {
@@ -469,12 +697,12 @@ func searchBeatmapsets(db *sqlx.DB, search beatmapsetSearch) ([]foundBeatmapset,
 	}
 	tags, err := tagsOfBeatmaps(db, picked)
 	if err != nil {
-		return nil, 0, err
+		return nil, false, err
 	}
 
-	sets := make([]foundBeatmapset, 0, len(found))
+	sets = make([]foundBeatmapset, 0, len(found))
 	for _, set := range found {
-		// One can lose its status between the two queries.
+		// One can lose its status between the queries.
 		if rows := difficulties[set.ID]; len(rows) > 0 {
 			found := set.with(rows)
 			if found.Pick.Tags = tags[set.BeatmapID]; found.Pick.Tags == nil {
@@ -483,7 +711,7 @@ func searchBeatmapsets(db *sqlx.DB, search beatmapsetSearch) ([]foundBeatmapset,
 			sets = append(sets, found)
 		}
 	}
-	return sets, found[0].Found, nil
+	return sets, hasMore, nil
 }
 
 func (set foundSet) with(rows []difficultyRow) foundBeatmapset {
@@ -654,7 +882,7 @@ func (s beatmapsetSearch) cacheKey() string {
 	if s.Word1 != "%" || s.NotPlayedBy != 0 {
 		return ""
 	}
-	return fmt.Sprintf("api:beatmapset_search:%+v", s)
+	return fmt.Sprintf("api:beatmapset_search_page:%+v", s)
 }
 
 // BeatmapsetSearchGET returns the beatmapsets with ranked or loved
@@ -674,7 +902,7 @@ func BeatmapsetSearchGET(md common.MethodData) common.CodeMessager {
 	}
 
 	var err error
-	resp.Beatmapsets, resp.Found, err = searchBeatmapsets(md.DB, search)
+	resp.Beatmapsets, resp.HasMore, err = searchBeatmapsets(md.DB, search)
 	if err != nil {
 		md.Err(err)
 		return Err500

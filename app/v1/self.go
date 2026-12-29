@@ -205,7 +205,8 @@ func getEligibleTitles(md common.MethodData, userID int, privileges uint64) ([]e
 
 	hasBot := false
 	hasDesign := false
-	hasScorewatcher := false
+	hasSocialMedia := false
+	hasScorewatch := false
 	hasChampion := false
 
 	for rows.Next() {
@@ -224,7 +225,11 @@ func getEligibleTitles(md common.MethodData, userID int, privileges uint64) ([]e
 		}
 
 		if badgeID == 86 {
-			hasScorewatcher = true
+			hasSocialMedia = true
+		}
+
+		if badgeID == 104 {
+			hasScorewatch = true
 		}
 
 		if badgeID == 67 {
@@ -269,8 +274,12 @@ func getEligibleTitles(md common.MethodData, userID int, privileges uint64) ([]e
 		titles = append(titles, eligibleTitle{ID: "nominator", Title: "BEATMAP NOMINATOR"})
 	}
 
-	if hasScorewatcher {
-		titles = append(titles, eligibleTitle{ID: "scorewatcher", Title: "SOCIAL MEDIA MANAGER"})
+	if hasSocialMedia {
+		titles = append(titles, eligibleTitle{ID: "social_media_manager", Title: "SOCIAL MEDIA MANAGER"})
+	}
+
+	if hasScorewatch {
+		titles = append(titles, eligibleTitle{ID: "scorewatcher", Title: "SCOREWATCH"})
 	}
 
 	if hasChampion {
@@ -286,18 +295,19 @@ func getEligibleTitles(md common.MethodData, userID int, privileges uint64) ([]e
 
 func lookupBuiltInTitle(titleID string) (string, bool) {
 	titleMap := map[string]string{
-		"bot":               "CHAT BOT",
-		"product_manager":   "DIRECTOR",
-		"developer":         "DEVELOPER",
-		"designer":          "DESIGNER",
-		"community_manager": "COMMUNITY MANAGER",
-		"community_support": "COMMUNITY SUPPORT",
-		"event_manager":     "EVENT MANAGER",
-		"nqa":               "NOMINATION QUALITY ASSURANCE",
-		"nominator":         "BEATMAP NOMINATOR",
-		"scorewatcher":      "SOCIAL MEDIA MANAGER",
-		"champion":          "AKATSUKI CHAMPION",
-		"premium":           "AKATSUKI+",
+		"bot":                  "CHAT BOT",
+		"product_manager":      "DIRECTOR",
+		"developer":            "DEVELOPER",
+		"designer":             "DESIGNER",
+		"community_manager":    "COMMUNITY MANAGER",
+		"community_support":    "COMMUNITY SUPPORT",
+		"event_manager":        "EVENT MANAGER",
+		"nqa":                  "NOMINATION QUALITY ASSURANCE",
+		"nominator":            "BEATMAP NOMINATOR",
+		"social_media_manager": "SOCIAL MEDIA MANAGER",
+		"scorewatcher":         "SCOREWATCH",
+		"champion":             "AKATSUKI CHAMPION",
+		"premium":              "AKATSUKI+",
 	}
 	title, known := titleMap[titleID]
 	return title, known

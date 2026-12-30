@@ -66,7 +66,7 @@ func (page scoresPage) followingByPP() string {
 
 // refuseUnknownScore refuses to continue after a score that this player doesn't
 // have in this mode. It has no pp to continue from, which would look like the
-// end of the list.
+// end of the list. All scores of players that aren't public are unknown.
 func (page scoresPage) refuseUnknownScore(md common.MethodData, rx int, whereUser string, user interface{}, mode int) common.CodeMessager {
 	if page.after == 0 {
 		return nil
@@ -76,7 +76,8 @@ func (page scoresPage) refuseUnknownScore(md common.MethodData, rx int, whereUse
 	err := md.DB.QueryRow(fmt.Sprintf(`SELECT EXISTS (
 		SELECT 1 FROM %[1]s
 		INNER JOIN users ON users.id = %[1]s.userid
-		WHERE %[1]s.id = ? AND %[2]s AND %[1]s.play_mode = ?)`, table, whereUser),
+		WHERE %[1]s.id = ? AND %[2]s AND %[3]s AND %[1]s.play_mode = ?)`,
+		table, whereUser, md.User.OnlyUserPublic(true)),
 		page.after, user, mode).Scan(&known)
 	if err != nil {
 		md.Err(err)

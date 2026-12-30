@@ -28,3 +28,27 @@ func TestPlayersWithoutAnAvatarShareOne(t *testing.T) {
 		t.Errorf("got %v, want %v", avatar, sameAsUpload)
 	}
 }
+
+func TestClansWithoutAnIconHaveNoAddress(t *testing.T) {
+	icon := ClanIconURL("of another clan")
+	if err := icon.Scan(nil); err != nil || icon != "" {
+		t.Errorf("got %q, %v", icon, err)
+	}
+	if err := icon.Scan([]byte("an-id")); err != nil || icon != "https://media.akatsuki.gg/uploads/an-id/256.webp" {
+		t.Errorf("got %q, %v", icon, err)
+	}
+}
+
+func TestBackgroundsHaveTwoWidths(t *testing.T) {
+	var background BackgroundURLs
+	want := BackgroundURLs{
+		Small: "https://media.akatsuki.gg/uploads/an-id/1200.webp",
+		Large: "https://media.akatsuki.gg/uploads/an-id/2400.webp",
+	}
+	if err := background.Scan([]byte("an-id")); err != nil || background != want {
+		t.Errorf("got %v, %v, want %v", background, err, want)
+	}
+	if err := background.Scan(nil); err == nil {
+		t.Error("NULL has to be scanned into a pointer")
+	}
+}

@@ -1,232 +1,50 @@
 package v1
 
 import (
-	"bytes"
-	"errors"
-	"fmt"
-	"image"
-	"image/gif"
-	"image/jpeg"
-	_ "image/png" // Lets image.Decode read PNGs
 	"regexp"
 	"strings"
 	"time"
 
 	"github.com/osuAkatsuki/akatsuki-api/common"
 	"github.com/osuAkatsuki/akatsuki-api/common/assets"
-	"github.com/osuAkatsuki/akatsuki-api/common/storage"
 )
 
-const (
-	MaxImageBytes  = 10 << 20
-	maxImageSide   = 4096
-	maxImagePixels = 12_000_000
-)
+const MaxImageBytes = 10 << 20
 
 var (
 	errImageTooBig = common.Refuse(422, "image_too_big", "The image must be at most 4096 pixels on each side and 12 megapixels total.")
-	errNotAnImage  = common.Refuse(422, "not_an_image", "Only PNG, JPEG and GIF images can be used.")
-	errNotAnAvatar = common.Refuse(422, "not_an_image", "Only PNG, JPEG, GIF and WebP images can be used.")
+	errNotAnImage  = common.Refuse(422, "not_an_image", "Only PNG, JPEG, GIF and WebP images can be used.")
+	errBusy        = common.Refuse(503, "busy", "There are many uploads at the moment. Please try again in a minute.")
 )
 
-var errDimensions = errors.New("the image has too many pixels")
-
-// maxJPEGScans is far above what programs write, which is about 10. Each scan goes over the whole image.
-const maxJPEGScans = 64
-
-// Images take much more memory than their files, so only a few are opened at a time.
-var imageSlots = make(chan struct{}, 2)
-
-// How long an upload waits for the ones before it.
-const imageQueueTime = 10 * time.Second
-
-// openImages returns a function to call afterwards, or nil if there are too many at the moment.
-func openImages() (done func()) {
-	select {
-	case imageSlots <- struct{}{}:
-		return func() { <-imageSlots }
-	case <-time.After(imageQueueTime):
-		return nil
-	}
+// senderOf returns who sent an image, which assets-service keeps for reports of abuse.
+func senderOf(md common.MethodData) assets.Sender {
+	return assets.Sender{IPAddress: md.ClientIP(), UserAgent: string(md.Ctx.UserAgent())}
 }
 
-var errBusy = common.Refuse(503, "busy", "There are many uploads at the moment. Please try again in a minute.")
-
-// imageFormat returns "png", "jpeg" or "gif". It checks the size before anything is decoded, because a
-// small file can become a huge image.
-func imageFormat(content []byte) (string, error) {
-	config, format, err := image.DecodeConfig(bytes.NewReader(content))
-	if err != nil {
-		return "", err
-	}
-	if config.Width <= 0 || config.Height <= 0 || config.Width > maxImageSide || config.Height > maxImageSide ||
-		config.Width*config.Height > maxImagePixels {
-		return "", errDimensions
-	}
-	switch format {
-	case "gif":
-		// Every frame is as big as the image once it's decoded.
-		frames, err := countGIFFrames(content)
-		if err != nil {
-			return "", err
-		}
-		if frames > maxAnimationFrames || frames*config.Width*config.Height > maxAnimationPixels {
-			return "", errDimensions
-		}
-	case "jpeg":
-		if bytes.Count(content, []byte{0xff, 0xda}) > maxJPEGScans {
-			return "", errDimensions
-		}
-	}
-	return format, nil
-}
-
-const (
-	// maxAnimationPixels is for all frames together, and takes as many bytes of memory.
-	maxAnimationPixels = 200_000_000
-	// maxAnimationFrames is for tiny frames, whose colour tables take more memory than their pixels.
-	maxAnimationFrames = 2000
-)
-
-var errBrokenGIF = errors.New("the GIF is broken")
-
-// countGIFFrames goes over the blocks of a GIF without decoding them. It has to read them exactly like the
-// image/gif package does. Otherwise a file could hide its frames from this count.
-func countGIFFrames(content []byte) (int, error) {
-	const (
-		headerBytes     = 13
-		frameBytes      = 9
-		hasColourTable  = 0x80
-		extension       = 0x21
-		frame           = 0x2c
-		end             = 0x3b
-		plainText       = 0x01
-		graphicControl  = 0xf9
-		comment         = 0xfe
-		applicationData = 0xff
-	)
-	position := 0
-	take := func(count int) ([]byte, error) {
-		if position+count > len(content) {
-			return nil, errBrokenGIF
-		}
-		taken := content[position : position+count]
-		position += count
-		return taken, nil
-	}
-	takeColourTable := func(flags byte) error {
-		if flags&hasColourTable == 0 {
-			return nil
-		}
-		_, err := take(3 << (flags&7 + 1))
-		return err
-	}
-	// takeData takes blocks that start with their length, until an empty one.
-	takeData := func() error {
-		for {
-			size, err := take(1)
-			if err != nil || size[0] == 0 {
-				return err
-			}
-			if _, err := take(int(size[0])); err != nil {
-				return err
-			}
-		}
-	}
-	takeExtension := func() error {
-		label, err := take(1)
-		if err != nil {
-			return err
-		}
-		switch label[0] {
-		case plainText:
-			_, err = take(13)
-		case graphicControl:
-			_, err = take(6)
-			return err
-		case comment:
-		case applicationData:
-			var size []byte
-			if size, err = take(1); err == nil {
-				_, err = take(int(size[0]))
-			}
-		default:
-			return errBrokenGIF
-		}
-		if err != nil {
-			return err
-		}
-		return takeData()
-	}
-	takeFrame := func() error {
-		description, err := take(frameBytes)
-		if err != nil {
-			return err
-		}
-		if err := takeColourTable(description[frameBytes-1]); err != nil {
-			return err
-		}
-		if _, err := take(1); err != nil { // How its colours are compressed
-			return err
-		}
-		return takeData()
-	}
-
-	header, err := take(headerBytes)
-	if err != nil {
-		return 0, err
-	}
-	if err := takeColourTable(header[10]); err != nil {
-		return 0, err
-	}
-	for frames := 0; ; {
-		kind, err := take(1)
-		if err != nil {
-			return 0, err
-		}
-		switch kind[0] {
-		case extension:
-			err = takeExtension()
-		case frame:
-			frames++
-			err = takeFrame()
-		case end:
-			return frames, nil
-		default:
-			err = errBrokenGIF
-		}
-		if err != nil {
-			return 0, err
-		}
-	}
-}
-
-func refuseImage(err error) common.CodeMessager {
-	if err == errDimensions {
-		return errImageTooBig
-	}
-	return errNotAnImage
-}
-
-// UsersSelfAvatarPOST makes the image in the body the player's avatar.
-func UsersSelfAvatarPOST(md common.MethodData) common.CodeMessager {
-	err := assets.ChangeAvatar(md.ID(), md.Ctx.PostBody(), assets.Sender{
-		IPAddress: md.ClientIP(),
-		UserAgent: string(md.Ctx.UserAgent()),
-	})
+// refuseUpload answers with why assets-service didn't take an image.
+func refuseUpload(md common.MethodData, err error) common.CodeMessager {
 	switch err {
-	case nil:
-		return common.SimpleResponse(200, "Your avatar was changed.")
 	case assets.ErrTooBig:
 		return errImageTooBig
 	case assets.ErrNotAPicture:
-		return errNotAnAvatar
+		return errNotAnImage
 	case assets.ErrBusy:
 		return errBusy
+	case assets.ErrNoSuchClan:
+		return errClanNotFound
 	default:
 		md.Err(err)
 		return Err500
 	}
+}
+
+// UsersSelfAvatarPOST makes the image in the body the player's avatar.
+func UsersSelfAvatarPOST(md common.MethodData) common.CodeMessager {
+	if err := assets.ChangeAvatar(md.ID(), md.Ctx.PostBody(), senderOf(md)); err != nil {
+		return refuseUpload(md, err)
+	}
+	return common.SimpleResponse(200, "Your avatar was changed.")
 }
 
 // Types of backgrounds, as profile_backgrounds stores them.
@@ -240,9 +58,11 @@ const (
 // profileBackground is what's behind a player's name.
 type profileBackground struct {
 	Type int `json:"type"`
-	// Value is the name of a file, or a colour such as "#ff66aa".
+	// Value is a colour such as "#ff66aa", if it's one.
 	Value string `json:"value"`
-	// Time is when it was changed, to tell browsers to load it again.
+	// URLs is null if it isn't a picture.
+	URLs *common.BackgroundURLs `json:"urls" db:"upload_id"`
+	// Time is when it was changed. TODO: remove it once the website doesn't require it anymore.
 	Time int64 `json:"time"`
 }
 
@@ -262,7 +82,7 @@ func UsersSelfBackgroundPOST(md common.MethodData) common.CodeMessager {
 		return ErrBadJSON
 	}
 	if request.Colour == "" {
-		return saveBackground(md, backgroundNone, "")
+		return saveBackgroundColour(md, backgroundNone, "")
 	}
 	if md.User.UserPrivileges&common.UserPrivilegeDonor == 0 {
 		return errNotSupporter
@@ -271,7 +91,7 @@ func UsersSelfBackgroundPOST(md common.MethodData) common.CodeMessager {
 	if !colourRegex.MatchString(colour) {
 		return errWrongColour
 	}
-	return saveBackground(md, backgroundColour, colour)
+	return saveBackgroundColour(md, backgroundColour, colour)
 }
 
 // UsersSelfBackgroundImagePOST saves the image in the body as the background of the player's profile.
@@ -279,55 +99,19 @@ func UsersSelfBackgroundImagePOST(md common.MethodData) common.CodeMessager {
 	if md.User.UserPrivileges&common.UserPrivilegeDonor == 0 {
 		return errNotSupporter
 	}
-	content := md.Ctx.PostBody()
-	format, err := imageFormat(content)
-	if err != nil {
-		return refuseImage(err)
+	if err := assets.ChangeProfileBackground(md.ID(), md.Ctx.PostBody(), senderOf(md)); err != nil {
+		return refuseUpload(md, err)
 	}
-	done := openImages()
-	if done == nil {
-		return errBusy
-	}
-	defer done()
-	// Images are always written anew, so that nothing else can hide in them.
-	var background bytes.Buffer
-	if format == "gif" && md.User.UserPrivileges&common.UserPrivilegePremium != 0 {
-		animation, err := gif.DecodeAll(bytes.NewReader(content))
-		if err != nil {
-			return refuseImage(err)
-		}
-		if err := gif.EncodeAll(&background, animation); err != nil {
-			md.Err(err)
-			return Err500
-		}
-		return uploadBackground(md, backgroundGIF, "gif", "image/gif", background.Bytes())
-	}
-	uploaded, _, err := image.Decode(bytes.NewReader(content))
-	if err != nil {
-		return refuseImage(err)
-	}
-	if err := jpeg.Encode(&background, uploaded, &jpeg.Options{Quality: 88}); err != nil {
-		md.Err(err)
-		return Err500
-	}
-	return uploadBackground(md, backgroundImage, "jpg", "image/jpeg", background.Bytes())
+	return common.SimpleResponse(200, "Your profile background has been saved.")
 }
 
-func uploadBackground(md common.MethodData, kind int, extension string, contentType string, content []byte) common.CodeMessager {
-	name := fmt.Sprintf("%d.%s", md.ID(), extension)
-	if err := storage.Put("profile-backgrounds/"+name, contentType, content); err != nil {
-		md.Err(err)
-		return Err500
-	}
-	return saveBackground(md, kind, name)
-}
-
-func saveBackground(md common.MethodData, kind int, value string) common.CodeMessager {
+func saveBackgroundColour(md common.MethodData, kind int, colour string) common.CodeMessager {
 	_, err := md.DB.Exec(`
-		INSERT INTO profile_backgrounds (uid, time, type, value) VALUES (?, ?, ?, ?)
+		INSERT INTO profile_backgrounds (uid, time, type, value, upload_id)
+		VALUES (?, ?, ?, ?, NULL) AS new
 		ON DUPLICATE KEY UPDATE
-			time = GREATEST(VALUES(time), time + 1), type = VALUES(type), value = VALUES(value)`,
-		md.ID(), time.Now().Unix(), kind, value)
+			time = new.time, type = new.type, value = new.value, upload_id = new.upload_id`,
+		md.ID(), time.Now().Unix(), kind, colour)
 	if err != nil {
 		md.Err(err)
 		return Err500

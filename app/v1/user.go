@@ -334,7 +334,7 @@ func UserFullGET(md common.MethodData) common.CodeMessager {
 	}
 
 	var background profileBackground
-	err = md.DB.Get(&background, "SELECT type, value, time FROM profile_backgrounds WHERE uid = ?", userDB.ID)
+	err = md.DB.Get(&background, "SELECT type, value, upload_id, time FROM profile_backgrounds WHERE uid = ?", userDB.ID)
 	if err == nil {
 		r.Background = &background
 	} else if err != sql.ErrNoRows {

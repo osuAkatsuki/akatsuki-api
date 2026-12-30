@@ -12,6 +12,9 @@ var clanTagRegex = regexp.MustCompile(`^[A-Za-z0-9 _\[\]-]{1,8}$`)
 
 type ownClan struct {
 	Clan
+	// BackgroundURLs is null if the clan has none.
+	BackgroundURLs *common.BackgroundURLs `json:"background_urls"`
+	// Background is the large one, or empty. TODO: remove it once the website doesn't require it anymore.
 	Background string `json:"background"`
 	Invite     string `json:"invite"`
 }
@@ -27,17 +30,20 @@ func ClansSelfGET(md common.MethodData) common.CodeMessager {
 	r := ownClanResponse{ResponseBase: common.ResponseBase{Code: 200}}
 	var c ownClan
 	err := md.DB.QueryRow(`
-		SELECT id, name, tag, description, icon, owner, status, background, invite
+		SELECT id, name, tag, description, icon_upload_id, owner, status, background_upload_id, invite
 		FROM clans
 		WHERE owner = ?
 		LIMIT 1`, md.ID()).Scan(
-		&c.ID, &c.Name, &c.Tag, &c.Description, &c.Icon, &c.Owner, &c.Status, &c.Background, &c.Invite)
+		&c.ID, &c.Name, &c.Tag, &c.Description, &c.Icon, &c.Owner, &c.Status, &c.BackgroundURLs, &c.Invite)
 	if err == sql.ErrNoRows {
 		return r
 	}
 	if err != nil {
 		md.Err(err)
 		return Err500
+	}
+	if c.BackgroundURLs != nil {
+		c.Background = c.BackgroundURLs.Large
 	}
 	r.Clan = &c
 	return r
@@ -54,7 +60,6 @@ func ClanCreatePOST(md common.MethodData) common.CodeMessager {
 		Name        string `json:"name"`
 		Tag         string `json:"tag"`
 		Description string `json:"description"`
-		Icon        string `json:"icon"`
 	}
 	if md.Unmarshal(&request) != nil {
 		return ErrBadJSON
@@ -100,9 +105,9 @@ func ClanCreatePOST(md common.MethodData) common.CodeMessager {
 			return nil
 		}
 		result, err := tx.Exec(`
-			INSERT INTO clans (name, description, icon, tag, owner, invite, status)
-			VALUES (?, ?, ?, ?, ?, ?, ?)`,
-			name, common.WithoutOldDomain(request.Description), common.WithoutOldDomain(request.Icon), tag, md.ID(), common.RandomString(8), ClanInviteOnly)
+			INSERT INTO clans (name, description, tag, owner, invite, status)
+			VALUES (?, ?, ?, ?, ?, ?)`,
+			name, common.WithoutOldDomain(request.Description), tag, md.ID(), common.RandomString(8), ClanInviteOnly)
 		if err != nil {
 			return err
 		}

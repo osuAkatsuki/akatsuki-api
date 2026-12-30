@@ -12,13 +12,13 @@ import (
 )
 
 type Clan struct {
-	ID          int    `json:"id"`
-	Name        string `json:"name"`
-	Tag         string `json:"tag"`
-	Description string `json:"description"`
-	Icon        string `json:"icon"`
-	Owner       int    `json:"owner"`
-	Status      int    `json:"status"`
+	ID          int                `json:"id"`
+	Name        string             `json:"name"`
+	Tag         string             `json:"tag"`
+	Description string             `json:"description"`
+	Icon        common.ClanIconURL `json:"icon"`
+	Owner       int                `json:"owner"`
+	Status      int                `json:"status"`
 }
 
 var errClanNotFound = common.Refuse(404, "clan_not_found", "clan not found")
@@ -63,7 +63,7 @@ func ClansGET(md common.MethodData) common.CodeMessager {
 		Clans []Clan `json:"clans"`
 	}
 	r := Res{}
-	rows, err := md.DB.Query("SELECT id, name, description, tag, icon, owner, status FROM clans " + common.Paginate(md.Query("p"), md.Query("l"), 50))
+	rows, err := md.DB.Query("SELECT id, name, description, tag, icon_upload_id, owner, status FROM clans " + common.Paginate(md.Query("p"), md.Query("l"), 50))
 	if err != nil {
 		md.Err(err)
 		return Err500
@@ -232,7 +232,7 @@ func ResolveInviteGET(md common.MethodData) common.CodeMessager {
 	}
 
 	clan := Clan{}
-	err := md.DB.QueryRow("SELECT id, name, description, tag, icon, owner FROM clans WHERE invite = ?", s).Scan(&clan.ID, &clan.Name, &clan.Description, &clan.Tag, &clan.Icon, &clan.Owner)
+	err := md.DB.QueryRow("SELECT id, name, description, tag, icon_upload_id, owner FROM clans WHERE invite = ?", s).Scan(&clan.ID, &clan.Name, &clan.Description, &clan.Tag, &clan.Icon, &clan.Owner)
 	if err != nil {
 		if err == sql.ErrNoRows {
 			return common.SimpleResponse(404, "No clan with given invite found.")
@@ -275,10 +275,10 @@ func ClanJoinPOST(md common.MethodData) common.CodeMessager {
 		}
 
 		if u.Invite != "" {
-			err = tx.QueryRow("SELECT id, name, description, tag, icon, owner, status FROM clans WHERE invite = ? FOR UPDATE", u.Invite).
+			err = tx.QueryRow("SELECT id, name, description, tag, icon_upload_id, owner, status FROM clans WHERE invite = ? FOR UPDATE", u.Invite).
 				Scan(&clan.ID, &clan.Name, &clan.Description, &clan.Tag, &clan.Icon, &clan.Owner, &clan.Status)
 		} else {
-			err = tx.QueryRow("SELECT id, name, description, tag, icon, owner, status FROM clans WHERE id = ? FOR UPDATE", u.ID).
+			err = tx.QueryRow("SELECT id, name, description, tag, icon_upload_id, owner, status FROM clans WHERE id = ? FOR UPDATE", u.ID).
 				Scan(&clan.ID, &clan.Name, &clan.Description, &clan.Tag, &clan.Icon, &clan.Owner, &clan.Status)
 		}
 		if err == sql.ErrNoRows && u.Invite != "" {
@@ -435,7 +435,7 @@ func ClanSettingsPOST(md common.MethodData) common.CodeMessager {
 	}
 
 	var c Clan
-	err := md.DB.QueryRow("SELECT id, tag, description, icon FROM clans WHERE owner = ?", md.ID()).Scan(&c.ID, &c.Tag, &c.Description, &c.Icon)
+	err := md.DB.QueryRow("SELECT id, tag, description, icon_upload_id FROM clans WHERE owner = ?", md.ID()).Scan(&c.ID, &c.Tag, &c.Description, &c.Icon)
 	if err != nil {
 		if err == sql.ErrNoRows {
 			return common.SimpleResponse(401, "not authorised")
@@ -448,24 +448,14 @@ func ClanSettingsPOST(md common.MethodData) common.CodeMessager {
 		Tag         string `json:"tag,omitempty"`
 		Name        string `json:"name,omitempty"`
 		Description string `json:"desc,omitempty"`
-		// Icon        string `json:"icon,omitempty"`
-		Background string `json:"bg,omitempty"`
-		Status     int    `json:"status"`
+		Status      int    `json:"status"`
 	}{}
 
 	md.Unmarshal(&u)
 	u.Tag = strings.TrimSpace(u.Tag)
 	u.Name = strings.TrimSpace(u.Name)
 	u.Description = common.WithoutOldDomain(u.Description)
-	u.Background = common.WithoutOldDomain(u.Background)
 
-	// TODO: this should probably be an uploaded image to be safer..
-	/* if u.Icon != "" {
-		match, _ := regexp.MatchString(`^https?://(?:www\.)?.+\..+/.+\.(?:jpeg|jpg|png)/?$`, u.Icon)
-		if !match {
-			return common.SimpleResponse(200, "invalid icon url")
-		}
-	} */
 	if !clanNameRegex.MatchString(u.Name) {
 		return common.Refuse(400, "name_invalid", "Your clans name must contain alphanumerical characters, spaces, or any of _[]-.")
 	} else if md.DB.QueryRow("SELECT 1 FROM clans WHERE name = ? AND id != ?", u.Name, c.ID).Scan(new(int)) != sql.ErrNoRows {
@@ -482,15 +472,7 @@ func ClanSettingsPOST(md common.MethodData) common.CodeMessager {
 		return common.Refuse(403, "tag_taken", "Another Clan has already taken this Tag")
 	}
 
-	if u.Background != "" && md.User.UserPrivileges&clanBackgroundPrivileges != clanBackgroundPrivileges {
-		return common.SimpleResponse(403, "An active subscription is required to set a clan background.")
-	}
-	if md.User.UserPrivileges&clanBackgroundPrivileges == clanBackgroundPrivileges {
-		_, err = md.DB.Exec("UPDATE clans SET name = ?, tag = ?, description = ?, background = ?, status = ? WHERE id = ?", u.Name, u.Tag, u.Description, u.Background, u.Status, c.ID)
-	} else {
-		_, err = md.DB.Exec("UPDATE clans SET name = ?, tag = ?, description = ?, status = ? WHERE id = ?", u.Name, u.Tag, u.Description, u.Status, c.ID)
-	}
-
+	_, err = md.DB.Exec("UPDATE clans SET name = ?, tag = ?, description = ?, status = ? WHERE id = ?", u.Name, u.Tag, u.Description, u.Status, c.ID)
 	if err != nil {
 		md.Err(err)
 		return Err500
@@ -614,6 +596,9 @@ func ClanKickPOST(md common.MethodData) common.CodeMessager {
 func ClanMembersGET(md common.MethodData) common.CodeMessager {
 	type clanMembersData struct {
 		Clan
+		// BackgroundURLs is null if the clan has none.
+		BackgroundURLs *common.BackgroundURLs `json:"background_urls"`
+		// Background is the large one, or empty. TODO: remove it once the website doesn't require it anymore.
 		Background string     `json:"background"`
 		Members    []userData `json:"members"`
 	}
@@ -634,10 +619,14 @@ func ClanMembersGET(md common.MethodData) common.CodeMessager {
 		return Err500
 	}
 
-	cmd.Background, err = shownClanBackground(md, cmd.Clan)
+	cmd.BackgroundURLs, err = shownClanBackground(md, cmd.Clan)
 	if err != nil {
 		md.Err(err)
 		return Err500
+	}
+
+	if cmd.BackgroundURLs != nil {
+		cmd.Background = cmd.BackgroundURLs.Large
 	}
 
 	cmd.Members = make([]userData, 0)
@@ -682,20 +671,19 @@ func ClanMembersGET(md common.MethodData) common.CodeMessager {
 // clanBackgroundPrivileges is what a clan's owner needs for its background: Akatsuki+.
 const clanBackgroundPrivileges = common.UserPrivilegeDonor | common.UserPrivilegePremium
 
-// shownClanBackground returns the address of the picture that a clan's owner chose, or nothing if there is none or the
-// owner doesn't have Akatsuki+ anymore. It's still saved then, and comes back with the next subscription.
-func shownClanBackground(md common.MethodData, clan Clan) (string, error) {
-	var background string
+// shownClanBackground returns the background that a clan's owner chose, or nil if there is none or the owner doesn't have
+// Akatsuki+ anymore. It's still saved then, and comes back with the next subscription.
+func shownClanBackground(md common.MethodData, clan Clan) (*common.BackgroundURLs, error) {
+	var background *common.BackgroundURLs
 	err := md.DB.QueryRow(`
-		SELECT clans.background FROM clans
+		SELECT clans.background_upload_id FROM clans
 		INNER JOIN users ON users.id = clans.owner
 		WHERE clans.id = ? AND users.privileges & ? = ?`,
 		clan.ID, uint64(clanBackgroundPrivileges), uint64(clanBackgroundPrivileges)).Scan(&background)
 	if err == sql.ErrNoRows {
-		return "", nil
+		return nil, nil
 	}
-	// The column's default is a space.
-	return strings.TrimSpace(background), err
+	return background, err
 }
 
 func getClan(id int, md common.MethodData) (Clan, error) {
@@ -703,14 +691,14 @@ func getClan(id int, md common.MethodData) (Clan, error) {
 	if id == 0 {
 		return c, nil // lol?
 	}
-	err := md.DB.QueryRow("SELECT id, name, description, tag, icon, owner, status FROM clans WHERE id = ?", id).Scan(&c.ID, &c.Name, &c.Description, &c.Tag, &c.Icon, &c.Owner, &c.Status)
+	err := md.DB.QueryRow("SELECT id, name, description, tag, icon_upload_id, owner, status FROM clans WHERE id = ?", id).Scan(&c.ID, &c.Name, &c.Description, &c.Tag, &c.Icon, &c.Owner, &c.Status)
 
 	return c, err
 }
 
 func getClanByName(name string, md common.MethodData) (Clan, error) {
 	c := Clan{}
-	err := md.DB.QueryRow("SELECT id, name, description, tag, icon, owner, status FROM clans WHERE name = ?", name).Scan(&c.ID, &c.Name, &c.Description, &c.Tag, &c.Icon, &c.Owner, &c.Status)
+	err := md.DB.QueryRow("SELECT id, name, description, tag, icon_upload_id, owner, status FROM clans WHERE name = ?", name).Scan(&c.ID, &c.Name, &c.Description, &c.Tag, &c.Icon, &c.Owner, &c.Status)
 
 	return c, err
 }

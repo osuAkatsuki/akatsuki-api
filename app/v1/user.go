@@ -336,9 +336,6 @@ func UserFullGET(md common.MethodData) common.CodeMessager {
 		r.AccentColour, r.AkatsukiPlusMonths = "", 0
 	}
 
-	if background.Colour != "" {
-		background.Type, background.Value = 2, background.Colour
-	}
 	if background.Colour != "" || background.URLs != nil {
 		r.Background = &background
 	}

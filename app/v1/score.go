@@ -53,51 +53,6 @@ type scoreResponse struct {
 	Beatmap beatmap      `json:"beatmap"`
 }
 
-var vnQuery = `
-SELECT
-	scores.id, scores.beatmap_md5, scores.score,
-	scores.max_combo, scores.full_combo, scores.mods,
-	scores.300_count, scores.100_count, scores.50_count,
-	scores.gekis_count, scores.katus_count, scores.misses_count,
-	scores.time, scores.play_mode, scores.accuracy, scores.pp,
-	scores.completed, scores.pinned, scores.userid,
-
-	users.id, users.username, users.register_datetime, users.privileges,
-	users.latest_activity, users.username_aka, users.country, users.avatar_upload_id
-FROM scores
-INNER JOIN users ON users.id = scores.userid
-WHERE scores.beatmap_md5 = ? AND scores.play_mode = ? AND scores.completed = '3' AND `
-
-var rxQuery = `
-SELECT
-	scores_relax.id, scores_relax.beatmap_md5, scores_relax.score,
-	scores_relax.max_combo, scores_relax.full_combo, scores_relax.mods,
-	scores_relax.300_count, scores_relax.100_count, scores_relax.50_count,
-	scores_relax.gekis_count, scores_relax.katus_count, scores_relax.misses_count,
-	scores_relax.time, scores_relax.play_mode, scores_relax.accuracy, scores_relax.pp,
-	scores_relax.completed, scores_relax.pinned, scores_relax.userid,
-
-	users.id, users.username, users.register_datetime, users.privileges,
-	users.latest_activity, users.username_aka, users.country, users.avatar_upload_id
-FROM scores_relax
-INNER JOIN users ON users.id = scores_relax.userid
-WHERE scores_relax.beatmap_md5 = ? AND scores_relax.play_mode = ? AND scores_relax.completed = '3' AND `
-
-var apQuery = `
-SELECT
-	scores_ap.id, scores_ap.beatmap_md5, scores_ap.score,
-	scores_ap.max_combo, scores_ap.full_combo, scores_ap.mods,
-	scores_ap.300_count, scores_ap.100_count, scores_ap.50_count,
-	scores_ap.gekis_count, scores_ap.katus_count, scores_ap.misses_count,
-	scores_ap.time, scores_ap.play_mode, scores_ap.accuracy, scores_ap.pp,
-	scores_ap.completed, scores_ap.pinned, scores_ap.userid,
-
-	users.id, users.username, users.register_datetime, users.privileges,
-	users.latest_activity, users.username_aka, users.country, users.avatar_upload_id
-FROM scores_ap
-INNER JOIN users ON users.id = scores_ap.userid
-WHERE scores_ap.beatmap_md5 = ? AND scores_ap.play_mode = ? AND scores_ap.completed = '3' AND `
-
 var vnQuerySingle = `
 SELECT
 	scores.id, scores.beatmap_md5, scores.score,
@@ -242,38 +197,46 @@ func ScoresGET(md common.MethodData) common.CodeMessager {
 		return ErrMissingField("md5|b")
 	}
 
-	queryDb := vnQuery
-	mc := genModeClause(md, true)
+	mode := "0"
+	if md.Query("m") != "" {
+		mode = md.Query("m")
+	}
 	sort := common.Sort(md, common.SortConfiguration{
 		Default: "scores.pp DESC, scores.score DESC",
 		Table:   "scores",
 		Allowed: []string{"pp", "score", "accuracy", "id"},
 	})
 
-	if md.Query("relax") == "1" {
-		queryDb = rxQuery
-		mc = strings.Replace(mc, "scores.", "scores_relax.", 1)
-		sort = common.Sort(md, common.SortConfiguration{
-			Default: "scores_relax.pp DESC, scores_relax.score DESC",
-			Table:   "scores_relax",
-			Allowed: []string{"pp", "score", "accuracy", "id"},
-		})
-	} else if md.Query("relax") == "2" {
-		queryDb = apQuery
-		mc = strings.Replace(mc, "scores.", "scores_ap.", 1)
-		sort = common.Sort(md, common.SortConfiguration{
-			Default: "scores_ap.pp DESC, scores_ap.score DESC",
-			Table:   "scores_ap",
-			Allowed: []string{"pp", "score", "accuracy", "id"},
-		})
-	}
-	mode := "0"
-	if md.Query("m") != "" {
-		mode = md.Query("m")
-	}
+	// The index of leaderboards is enough to choose the scores of a page. Without
+	// the subquery, MySQL reads every score on the beatmap in full to sort them.
+	query := fmt.Sprintf(`
+		SELECT
+			scores.id, scores.beatmap_md5, scores.score,
+			scores.max_combo, scores.full_combo, scores.mods,
+			scores.300_count, scores.100_count, scores.50_count,
+			scores.gekis_count, scores.katus_count, scores.misses_count,
+			scores.time, scores.play_mode, scores.accuracy, scores.pp,
+			scores.completed, scores.pinned, scores.userid,
 
-	rows, err := md.DB.Query(queryDb+``+md.User.OnlyUserPublic(false)+
-		` `+mc+` `+sort+common.Paginate(md.Query("p"), md.Query("l"), 100), beatmapMD5, mode)
+			users.id, users.username, users.register_datetime, users.privileges,
+			users.latest_activity, users.username_aka, users.country, users.avatar_upload_id
+		FROM (
+			SELECT scores.id
+			FROM scores
+			INNER JOIN users ON users.id = scores.userid
+			WHERE scores.beatmap_md5 = ? AND scores.play_mode = ? AND scores.completed = 3
+			AND %s
+			%s
+			%s %s
+		) page
+		INNER JOIN scores ON scores.id = page.id
+		INNER JOIN users ON users.id = scores.userid
+		%s`,
+		md.User.OnlyUserPublic(false), genModeClause(md, true),
+		sort, common.Paginate(md.Query("p"), md.Query("l"), 100), sort)
+	query = strings.Replace(query, "scores", scoresTable(common.Int(md.Query("relax"))), -1)
+
+	rows, err := md.DB.Query(query, beatmapMD5, mode)
 	if err != nil {
 		md.Err(err)
 		return Err500

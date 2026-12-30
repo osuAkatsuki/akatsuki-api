@@ -64,7 +64,7 @@ func TBadgeMembersGET(md common.MethodData) common.CodeMessager {
 	var members TbadgeMembersData
 
 	err := md.DB.Select(&members.Members, `SELECT users.id, users.username, users.register_datetime,
-	users.privileges, users.latest_activity, users.username_aka, users.country
+	users.privileges, users.latest_activity, users.username_aka, users.country, users.avatar_upload_id
 FROM user_tourmnt_badges ub
 INNER JOIN users ON users.id = ub.user
 WHERE badge = ?

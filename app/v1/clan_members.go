@@ -68,6 +68,7 @@ type clanMemberStats struct {
 	ID         int                `json:"id"`
 	Username   string             `json:"username"`
 	Country    string             `json:"country"`
+	AvatarURLs common.AvatarURLs  `json:"avatar_urls"`
 	ChosenMode clanMemberModeData `json:"chosen_mode"`
 }
 
@@ -100,7 +101,7 @@ func ClanMembersStatsGET(md common.MethodData) common.CodeMessager {
 
 func queryClanMemberStats(md common.MethodData, clanID int, board clanBoard) ([]clanMemberStats, error) {
 	rows, err := md.DB.Query(`
-		SELECT users.id, users.username, users.country,
+		SELECT users.id, users.username, users.country, users.avatar_upload_id,
 			COALESCE(user_stats.pp, 0), COALESCE(user_stats.avg_accuracy, 0)
 		FROM users
 		LEFT JOIN user_stats ON user_stats.user_id = users.id AND user_stats.mode = ?
@@ -114,7 +115,7 @@ func queryClanMemberStats(md common.MethodData, clanID int, board clanBoard) ([]
 	members := []clanMemberStats{}
 	for rows.Next() {
 		var m clanMemberStats
-		if err := rows.Scan(&m.ID, &m.Username, &m.Country, &m.ChosenMode.PP, &m.ChosenMode.Accuracy); err != nil {
+		if err := rows.Scan(&m.ID, &m.Username, &m.Country, &m.AvatarURLs, &m.ChosenMode.PP, &m.ChosenMode.Accuracy); err != nil {
 			return nil, err
 		}
 		members = append(members, m)
@@ -150,8 +151,9 @@ func fillClanMemberRanks(r *redis.Client, board clanBoard, members []clanMemberS
 }
 
 type clanScoreUser struct {
-	ID       int    `json:"id"`
-	Username string `json:"username"`
+	ID         int               `json:"id"`
+	Username   string            `json:"username"`
+	AvatarURLs common.AvatarURLs `json:"avatar_urls"`
 }
 
 type clanScore struct {
@@ -178,19 +180,19 @@ func ClanScoresBestGET(md common.MethodData) common.CodeMessager {
 }
 
 func queryClanBestScores(md common.MethodData, clanID int, board clanBoard) ([]clanScore, error) {
-	names, err := queryClanMemberNames(md, clanID)
+	members, err := queryClanScoreUsers(md, clanID)
 	if err != nil {
 		return nil, err
 	}
-	if len(names) == 0 {
+	if len(members) == 0 {
 		return []clanScore{}, nil
 	}
 	// One query for each member, so that MySQL reads their (userid, play_mode, completed, pp) index from the end and
 	// stops at the first score. In a LATERAL join, it would sort all of their scores. What's best is the same as in
 	// UserScoresBestGET.
-	best := make([]string, 0, len(names))
-	params := make([]interface{}, 0, 2*len(names))
-	for id := range names {
+	best := make([]string, 0, len(members))
+	params := make([]interface{}, 0, 2*len(members))
+	for id := range members {
 		best = append(best, fmt.Sprintf(`(
 			SELECT %[1]s.id FROM %[1]s
 			INNER JOIN beatmaps ON beatmaps.beatmap_md5 = %[1]s.beatmap_md5
@@ -218,26 +220,26 @@ func queryClanBestScores(md common.MethodData, clanID int, board clanBoard) ([]c
 		if err != nil {
 			return nil, err
 		}
-		scores = append(scores, clanScore{score, clanScoreUser{score.UserID, names[score.UserID]}})
+		scores = append(scores, clanScore{score, members[score.UserID]})
 	}
 	return scores, rows.Err()
 }
 
-func queryClanMemberNames(md common.MethodData, clanID int) (map[int]string, error) {
-	rows, err := md.DB.Query("SELECT users.id, users.username FROM users WHERE "+visibleClanMember+" ORDER BY users.id LIMIT ?",
+// queryClanScoreUsers returns a clan's members by their ID.
+func queryClanScoreUsers(md common.MethodData, clanID int) (map[int]clanScoreUser, error) {
+	rows, err := md.DB.Query("SELECT users.id, users.username, users.avatar_upload_id FROM users WHERE "+visibleClanMember+" ORDER BY users.id LIMIT ?",
 		clanID, maxListedClanMembers)
 	if err != nil {
 		return nil, err
 	}
 	defer rows.Close()
-	names := map[int]string{}
+	members := map[int]clanScoreUser{}
 	for rows.Next() {
-		var id int
-		var name string
-		if err := rows.Scan(&id, &name); err != nil {
+		var member clanScoreUser
+		if err := rows.Scan(&member.ID, &member.Username, &member.AvatarURLs); err != nil {
 			return nil, err
 		}
-		names[id] = name
+		members[member.ID] = member
 	}
-	return names, rows.Err()
+	return members, rows.Err()
 }

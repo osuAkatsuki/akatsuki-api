@@ -63,7 +63,7 @@ SELECT
 	scores.completed, scores.pinned, scores.userid,
 
 	users.id, users.username, users.register_datetime, users.privileges,
-	users.latest_activity, users.username_aka, users.country
+	users.latest_activity, users.username_aka, users.country, users.avatar_upload_id
 FROM scores
 INNER JOIN users ON users.id = scores.userid
 WHERE scores.beatmap_md5 = ? AND scores.play_mode = ? AND scores.completed = '3' AND `
@@ -78,7 +78,7 @@ SELECT
 	scores_relax.completed, scores_relax.pinned, scores_relax.userid,
 
 	users.id, users.username, users.register_datetime, users.privileges,
-	users.latest_activity, users.username_aka, users.country
+	users.latest_activity, users.username_aka, users.country, users.avatar_upload_id
 FROM scores_relax
 INNER JOIN users ON users.id = scores_relax.userid
 WHERE scores_relax.beatmap_md5 = ? AND scores_relax.play_mode = ? AND scores_relax.completed = '3' AND `
@@ -93,7 +93,7 @@ SELECT
 	scores_ap.completed, scores_ap.pinned, scores_ap.userid,
 
 	users.id, users.username, users.register_datetime, users.privileges,
-	users.latest_activity, users.username_aka, users.country
+	users.latest_activity, users.username_aka, users.country, users.avatar_upload_id
 FROM scores_ap
 INNER JOIN users ON users.id = scores_ap.userid
 WHERE scores_ap.beatmap_md5 = ? AND scores_ap.play_mode = ? AND scores_ap.completed = '3' AND `
@@ -108,7 +108,7 @@ SELECT
 	scores.completed, scores.pinned, scores.userid,
 
 	users.id, users.username, users.register_datetime, users.privileges,
-	users.latest_activity, users.username_aka, users.country,
+	users.latest_activity, users.username_aka, users.country, users.avatar_upload_id,
 
 	beatmaps.beatmap_id, beatmaps.beatmapset_id, beatmaps.beatmap_md5,
 	beatmaps.song_name, beatmaps.ar, beatmaps.od,
@@ -129,7 +129,7 @@ SELECT
 	scores_relax.completed, scores_relax.pinned, scores_relax.userid,
 
 	users.id, users.username, users.register_datetime, users.privileges,
-	users.latest_activity, users.username_aka, users.country,
+	users.latest_activity, users.username_aka, users.country, users.avatar_upload_id,
 
 	beatmaps.beatmap_id, beatmaps.beatmapset_id, beatmaps.beatmap_md5,
 	beatmaps.song_name, beatmaps.ar, beatmaps.od,
@@ -150,7 +150,7 @@ SELECT
 	scores_ap.completed, scores_ap.pinned, scores_ap.userid,
 
 	users.id, users.username, users.register_datetime, users.privileges,
-	users.latest_activity, users.username_aka, users.country,
+	users.latest_activity, users.username_aka, users.country, users.avatar_upload_id,
 
 	beatmaps.beatmap_id, beatmaps.beatmapset_id, beatmaps.beatmap_md5,
 	beatmaps.song_name, beatmaps.ar, beatmaps.od,
@@ -187,7 +187,7 @@ func ScoreGET(md common.MethodData) common.CodeMessager {
 		&s.Completed, &s.Pinned, &s.UserID,
 
 		&u.ID, &u.Username, &u.RegisteredOn, &u.Privileges,
-		&u.LatestActivity, &u.UsernameAKA, &u.Country,
+		&u.LatestActivity, &u.UsernameAKA, &u.Country, &u.AvatarURLs,
 
 		&b.BeatmapID, &b.BeatmapsetID, &b.BeatmapMD5,
 		&b.SongName, &b.AR, &b.OD,
@@ -292,7 +292,7 @@ func ScoresGET(md common.MethodData) common.CodeMessager {
 			&s.Completed, &s.Pinned, &s.UserID,
 
 			&u.ID, &u.Username, &u.RegisteredOn, &u.Privileges,
-			&u.LatestActivity, &u.UsernameAKA, &u.Country,
+			&u.LatestActivity, &u.UsernameAKA, &u.Country, &u.AvatarURLs,
 		)
 		if err != nil {
 			md.Err(err)

@@ -26,15 +26,16 @@ const (
 )
 
 type sessionUser struct {
-	ID                    int    `json:"id"`
-	Username              string `json:"username"`
-	Country               string `json:"country"`
-	Privileges            uint64 `json:"privileges"`
-	FavouriteMode         int    `json:"favourite_mode"`
-	ClanID                int    `json:"clan_id"`
-	OwnsClan              bool   `json:"owns_clan"`
-	MayHaveUserpage       bool   `json:"may_have_userpage"`
-	HasFreeUsernameChange bool   `json:"has_free_username_change"`
+	ID                    int               `json:"id"`
+	Username              string            `json:"username"`
+	Country               string            `json:"country"`
+	AvatarURLs            common.AvatarURLs `json:"avatar_urls"`
+	Privileges            uint64            `json:"privileges"`
+	FavouriteMode         int               `json:"favourite_mode"`
+	ClanID                int               `json:"clan_id"`
+	OwnsClan              bool              `json:"owns_clan"`
+	MayHaveUserpage       bool              `json:"may_have_userpage"`
+	HasFreeUsernameChange bool              `json:"has_free_username_change"`
 }
 
 type sessionResponse struct {
@@ -51,11 +52,11 @@ func SessionGET(md common.MethodData) common.CodeMessager {
 	}
 	user := sessionUser{ID: md.ID()}
 	err := md.DB.QueryRow(`
-		SELECT username, country, privileges, favourite_mode, clan_id, userpage_allowed,
+		SELECT username, country, avatar_upload_id, privileges, favourite_mode, clan_id, userpage_allowed,
 		       has_free_username_change, EXISTS (SELECT 1 FROM clans WHERE owner = users.id)
 		FROM users
 		WHERE id = ?`, md.ID()).Scan(
-		&user.Username, &user.Country, &user.Privileges, &user.FavouriteMode, &user.ClanID,
+		&user.Username, &user.Country, &user.AvatarURLs, &user.Privileges, &user.FavouriteMode, &user.ClanID,
 		&user.MayHaveUserpage, &user.HasFreeUsernameChange, &user.OwnsClan)
 	if err != nil {
 		md.Err(err)

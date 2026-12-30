@@ -1,12 +1,14 @@
 package v1
 
 import (
+	"bytes"
 	"encoding/json"
 	"fmt"
 	"strconv"
 
 	"gopkg.in/redis.v5"
 
+	"github.com/jmoiron/sqlx"
 	"github.com/osuAkatsuki/akatsuki-api/common"
 	"github.com/osuAkatsuki/akatsuki-api/externals"
 )
@@ -92,9 +94,12 @@ func PlayerCountriesGET(md common.MethodData) common.CodeMessager {
 
 type homepageActivityResponse struct {
 	common.ResponseBase
-	FirstPlaces json.RawMessage `json:"first_places"`
-	HighPP      json.RawMessage `json:"high_pp"`
+	FirstPlaces []homepagePlay `json:"first_places"`
+	HighPP      []homepagePlay `json:"high_pp"`
 }
+
+// homepagePlay has the fields that the cron job stored, and the player's avatar as "avatar_urls".
+type homepagePlay map[string]interface{}
 
 // HomepageActivityGET returns the newest first places and the best recent plays of a mode.
 func HomepageActivityGET(md common.MethodData) common.CodeMessager {
@@ -104,11 +109,55 @@ func HomepageActivityGET(md common.MethodData) common.CodeMessager {
 		return common.Refuse(400, "wrong_mode", "There is no such combination of mode and rx.")
 	}
 	statsMode := mode + 4*relax
-	return homepageActivityResponse{
-		ResponseBase: common.ResponseBase{Code: 200},
-		FirstPlaces:  cachedList(md, fmt.Sprintf("akatsuki:first_places:%d", statsMode)),
-		HighPP:       cachedList(md, fmt.Sprintf("akatsuki:high_pp:%d", statsMode)),
+	r := homepageActivityResponse{ResponseBase: common.ResponseBase{Code: 200}}
+	var err error
+	r.FirstPlaces, err = homepagePlays(md, fmt.Sprintf("akatsuki:first_places:%d", statsMode))
+	if err == nil {
+		r.HighPP, err = homepagePlays(md, fmt.Sprintf("akatsuki:high_pp:%d", statsMode))
 	}
+	if err != nil {
+		md.Err(err)
+		return Err500
+	}
+	return r
+}
+
+func homepagePlays(md common.MethodData, key string) ([]homepagePlay, error) {
+	plays := []homepagePlay{}
+	// Numbers stay as they're written, as some score IDs are too big for a float64.
+	decoder := json.NewDecoder(bytes.NewReader(cachedList(md, key)))
+	decoder.UseNumber()
+	if err := decoder.Decode(&plays); err != nil || len(plays) == 0 {
+		return plays, err
+	}
+	userIDs := make([]interface{}, len(plays))
+	for i, play := range plays {
+		userIDs[i] = play["userid"]
+	}
+	query, params, err := sqlx.In("SELECT id, avatar_upload_id FROM users WHERE id IN (?)", userIDs)
+	if err != nil {
+		return nil, err
+	}
+	var players []struct {
+		ID         string
+		AvatarURLs common.AvatarURLs `db:"avatar_upload_id"`
+	}
+	if err := md.DB.Select(&players, query, params...); err != nil {
+		return nil, err
+	}
+	avatars := make(map[string]common.AvatarURLs, len(players))
+	for _, player := range players {
+		avatars[player.ID] = player.AvatarURLs
+	}
+	shown := []homepagePlay{}
+	for _, play := range plays {
+		avatar, exists := avatars[fmt.Sprint(play["userid"])]
+		if exists {
+			play["avatar_urls"] = avatar
+			shown = append(shown, play)
+		}
+	}
+	return shown, nil
 }
 
 // isPlayable is true for all modes in vanilla, all but mania with relax, and only osu! with autopilot.

@@ -23,12 +23,13 @@ const onManiaKeyLeaderboard = `
 	WHERE stats.pp > 0 AND mania.latest_pp_awarded > ? AND (users.privileges & 3) = 3`
 
 type maniaKeyPlayer struct {
-	ID         int     `json:"id"`
-	Username   string  `json:"username"`
-	Country    string  `json:"country"`
-	Privileges uint64  `json:"privileges"`
-	PP         int     `json:"pp"`
-	Accuracy   float64 `json:"accuracy" db:"avg_accuracy"`
+	ID         int               `json:"id"`
+	Username   string            `json:"username"`
+	Country    string            `json:"country"`
+	Privileges uint64            `json:"privileges"`
+	PP         int               `json:"pp"`
+	Accuracy   float64           `json:"accuracy" db:"avg_accuracy"`
+	AvatarURLs common.AvatarURLs `json:"avatar_urls" db:"avatar_upload_id"`
 }
 
 type maniaKeyLeaderboardResponse struct {
@@ -57,7 +58,8 @@ func ManiaKeyLeaderboardGET(md common.MethodData) common.CodeMessager {
 	}
 
 	err := md.DB.Select(&users, `
-		SELECT users.id, users.username, users.country, users.privileges, stats.pp, stats.avg_accuracy`+
+		SELECT users.id, users.username, users.country, users.privileges, stats.pp, stats.avg_accuracy,
+			users.avatar_upload_id`+
 		onManiaKeyLeaderboard+`
 			AND stats.key_count = ? AND (? = '' OR users.country = ?)
 		ORDER BY stats.pp DESC, stats.user_id

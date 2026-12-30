@@ -62,6 +62,8 @@ type Settings struct {
 	// WEBSITE_URL is where people use the website, without a slash at the end.
 	WEBSITE_URL string
 
+	ASSETS_SERVICE_BASE_URL   string
+	ASSETS_SERVICE_API_KEY    string
 	BEATMAPS_SERVICE_BASE_URL string
 	IP_LOOKUP_URL             string
 
@@ -121,6 +123,8 @@ func LoadSettings() Settings {
 
 	settings.WEBSITE_URL = getEnv("WEBSITE_URL")
 
+	settings.ASSETS_SERVICE_BASE_URL = getEnv("ASSETS_SERVICE_BASE_URL")
+	settings.ASSETS_SERVICE_API_KEY = getEnv("ASSETS_SERVICE_API_KEY")
 	settings.BEATMAPS_SERVICE_BASE_URL = getEnv("BEATMAPS_SERVICE_BASE_URL")
 	settings.IP_LOOKUP_URL = getEnv("IP_LOOKUP_URL")
 

@@ -15,16 +15,15 @@ func UserFirstGET(md common.MethodData) common.CodeMessager {
 	if id == 0 {
 		return ErrMissingField("id")
 	}
+	page, refusal := requestedScoresPage(md)
+	if refusal != nil {
+		return refusal
+	}
 
 	mode := common.Int(md.Query("mode"))
 
 	rx := common.Int(md.Query("rx"))
-	table := "scores"
-	if rx == 1 {
-		table = "scores_relax"
-	} else if rx == 2 {
-		table = "scores_ap"
-	}
+	table := scoresTable(rx)
 
 	r := struct {
 		common.ResponseBase
@@ -47,7 +46,7 @@ func UserFirstGET(md common.MethodData) common.CodeMessager {
 		beatmaps.ranked_status_freezed, beatmaps.latest_update
 		FROM scores_first
 		INNER JOIN beatmaps ON beatmaps.beatmap_md5 = scores_first.beatmap_md5
-		INNER JOIN %[1]s ON %[1]s.id = scores_first.scoreid WHERE scores_first.userid = ? AND scores_first.mode = ? AND scores_first.rx = ? ORDER BY scores_first.scoreid DESC %s`, table, common.Paginate(md.Query("p"), md.Query("l"), 100))
+		INNER JOIN %[1]s ON %[1]s.id = scores_first.scoreid WHERE scores_first.userid = ? AND scores_first.mode = ? AND scores_first.rx = ? %[2]s ORDER BY scores_first.scoreid DESC %[3]s`, table, page.followingByID("scores_first.scoreid"), page.limit)
 
 	rows, err := md.DB.Query(query, id, mode, rx)
 	if err != nil {

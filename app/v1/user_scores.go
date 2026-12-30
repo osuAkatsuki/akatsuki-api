@@ -27,10 +27,15 @@ type pinResponse struct {
 // UserScoresBestGET retrieves a user's best scores on ranked and approved
 // beatmaps, by pp. Ties go to the newer score, so that the order comes from
 // the (userid, play_mode, completed, pp) index instead of a sort of every score.
+// Without FORCE INDEX, MySQL may read all scores before the page.
 func UserScoresBestGET(md common.MethodData) common.CodeMessager {
 	cm, wc, param := whereClauseUser(md, "users")
 	if cm != nil {
 		return *cm
+	}
+	page, refusal := requestedScoresPage(md)
+	if refusal != nil {
+		return refusal
 	}
 
 	mode := common.Int(md.Query("mode"))
@@ -49,7 +54,7 @@ func UserScoresBestGET(md common.MethodData) common.CodeMessager {
 			beatmaps.song_name, beatmaps.ar, beatmaps.od,
 			beatmaps.max_combo AS beatmap_max_combo, beatmaps.hit_length, beatmaps.ranked,
 			beatmaps.ranked_status_freezed, beatmaps.latest_update
-		FROM scores
+		FROM scores FORCE INDEX (scores_idx_userid_play_mode_completed_pp)
 		INNER JOIN beatmaps ON beatmaps.beatmap_md5 = scores.beatmap_md5
 		INNER JOIN users ON users.id = scores.userid
 		WHERE scores.completed = 3
@@ -57,8 +62,9 @@ func UserScoresBestGET(md common.MethodData) common.CodeMessager {
 		AND %s
 		AND %s
 		AND play_mode = ?
+		%s
 		ORDER BY scores.pp DESC, scores.id DESC %s`,
-		wc, md.User.OnlyUserPublic(true), common.Paginate(md.Query("p"), md.Query("l"), 100))
+		wc, md.User.OnlyUserPublic(true), page.followingByPP(), page.limit)
 
 	if rx == 1 {
 		query = strings.Replace(query, "scores", "scores_relax", -1)
@@ -66,6 +72,9 @@ func UserScoresBestGET(md common.MethodData) common.CodeMessager {
 		query = strings.Replace(query, "scores", "scores_ap", -1)
 	}
 
+	if refusal := page.refuseUnknownScore(md, rx, wc, param, mode); refusal != nil {
+		return refusal
+	}
 	return scoresPuts(md, query, param, mode)
 }
 
@@ -76,6 +85,10 @@ func UserScoresRecentGET(md common.MethodData) common.CodeMessager {
 	cm, wc, param := whereClauseUser(md, "users")
 	if cm != nil {
 		return *cm
+	}
+	page, refusal := requestedScoresPage(md)
+	if refusal != nil {
+		return refusal
 	}
 
 	mode := common.Int(md.Query("mode"))
@@ -100,8 +113,9 @@ func UserScoresRecentGET(md common.MethodData) common.CodeMessager {
 		AND %s
 		AND %s
 		AND play_mode = ?
+		%s
 		ORDER BY scores.id DESC %s`,
-		wc, md.User.OnlyUserPublic(true), common.Paginate(md.Query("p"), md.Query("l"), 100))
+		wc, md.User.OnlyUserPublic(true), page.followingByID("scores.id"), page.limit)
 
 	if rx == 1 {
 		query = strings.Replace(query, "scores", "scores_relax", -1)
@@ -134,6 +148,10 @@ func UserScoresPinnedGET(md common.MethodData) common.CodeMessager {
 	if cm != nil {
 		return *cm
 	}
+	page, refusal := requestedScoresPage(md)
+	if refusal != nil {
+		return refusal
+	}
 
 	mode := common.Int(md.Query("mode"))
 	rx := common.Int(md.Query("rx"))
@@ -158,8 +176,9 @@ func UserScoresPinnedGET(md common.MethodData) common.CodeMessager {
 		AND pinned = 1
 		AND %s
 		AND play_mode = ?
-		ORDER BY scores.pp DESC %s`,
-		wc, md.User.OnlyUserPublic(true), common.Paginate(md.Query("p"), md.Query("l"), 100))
+		%s
+		ORDER BY scores.pp DESC, scores.id DESC %s`,
+		wc, md.User.OnlyUserPublic(true), page.followingByPP(), page.limit)
 
 	if rx == 1 {
 		query = strings.Replace(query, "scores", "scores_relax", -1)
@@ -167,6 +186,9 @@ func UserScoresPinnedGET(md common.MethodData) common.CodeMessager {
 		query = strings.Replace(query, "scores", "scores_ap", -1)
 	}
 
+	if refusal := page.refuseUnknownScore(md, rx, wc, param, mode); refusal != nil {
+		return refusal
+	}
 	return scoresPuts(md, query, param, mode)
 }
 

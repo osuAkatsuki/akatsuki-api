@@ -13,7 +13,7 @@ var tables = []table{
 			FROM_UNIXTIME(u.latest_activity) AS last_active_at,
 			c.name AS clan, u.userpage_content AS userpage, u.user_title AS title,
 			u.custom_badge_name, u.custom_badge_icon,
-			u.favourite_mode, u.play_style, u.leaderboard_size, u.vanilla_pp_leaderboards,
+			u.favourite_mode, u.leaderboard_size, u.vanilla_pp_leaderboards,
 			IF(u.donor_expire = 0, NULL, FROM_UNIXTIME(u.donor_expire)) AS akatsuki_plus_until,
 			IF(u.ban_datetime = 0, NULL, FROM_UNIXTIME(u.ban_datetime)) AS restricted_at,
 			IF(u.silence_end = 0, NULL, FROM_UNIXTIME(u.silence_end)) AS silenced_until,

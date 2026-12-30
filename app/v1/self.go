@@ -64,7 +64,6 @@ type customBadgeSettings struct {
 type userSettingsData struct {
 	FavouriteMode         *int                `json:"favourite_mode"`
 	CustomBadge           customBadgeSettings `json:"custom_badge"`
-	PlayStyle             *int                `json:"play_style"`
 	VanillaPPLeaderboards *bool               `json:"vanilla_pp_leaderboards"`
 	LeaderboardSize       *int                `json:"leaderboard_size"`
 	// AccentColour is empty without one. It's kept, but not shown to others, while the player has no Akatsuki+.
@@ -148,7 +147,6 @@ func UsersSelfSettingsPOST(md common.MethodData) common.CodeMessager {
 		Add("custom_badge_name", d.CustomBadge.Name).
 		Add("custom_badge_icon", d.CustomBadge.Icon).
 		Add("show_custom_badge", d.CustomBadge.Show).
-		Add("play_style", d.PlayStyle).
 		Add("vanilla_pp_leaderboards", d.VanillaPPLeaderboards).
 		Add("leaderboard_size", d.LeaderboardSize).
 		Add("accent_colour", d.AccentColour).
@@ -344,8 +342,7 @@ SELECT
 	email, favourite_mode,
 	show_custom_badge, custom_badge_icon,
 	custom_badge_name, can_custom_badge,
-	play_style, vanilla_pp_leaderboards,
-	leaderboard_size, accent_colour,
+	vanilla_pp_leaderboards, leaderboard_size, accent_colour,
 	privileges, user_title
 FROM users
 WHERE id = ?`, md.ID()).Scan(
@@ -353,8 +350,7 @@ WHERE id = ?`, md.ID()).Scan(
 		&r.Email, &r.FavouriteMode,
 		&r.CustomBadge.Show, &r.CustomBadge.Icon,
 		&r.CustomBadge.Name, &r.MayHaveCustomBadge,
-		&r.PlayStyle, &r.VanillaPPLeaderboards,
-		&r.LeaderboardSize, &r.AccentColour,
+		&r.VanillaPPLeaderboards, &r.LeaderboardSize, &r.AccentColour,
 		&privileges, &userTitleID,
 	)
 	if err != nil {

@@ -258,7 +258,6 @@ type userFullResponse struct {
 	userData
 	Stats         [3]userStats       `json:"stats"`
 	ManiaKeyRanks []maniaKeyRank     `json:"mania_key_ranks"`
-	PlayStyle     int                `json:"play_style"`
 	FavouriteMode int                `json:"favourite_mode"`
 	Badges        []singleBadge      `json:"badges"`
 	Clan          Clan               `json:"clan"`
@@ -298,7 +297,7 @@ func UserFullGET(md common.MethodData) common.CodeMessager {
 	err := md.DB.QueryRow(`
 		SELECT
 			id, username, register_datetime, privileges, latest_activity,
-			username_aka, country, play_style, favourite_mode, custom_badge_icon,
+			username_aka, country, favourite_mode, custom_badge_icon,
 			custom_badge_name, can_custom_badge, show_custom_badge, silence_reason,
 			silence_end, notes, ban_datetime, email, clan_id, user_title,
 			accent_colour, akatsuki_plus_months
@@ -307,7 +306,7 @@ func UserFullGET(md common.MethodData) common.CodeMessager {
 		userIdParam,
 	).Scan(
 		&userDB.ID, &userDB.Username, &userDB.RegisteredOn, &userDB.Privileges, &userDB.LatestActivity,
-		&userDB.UsernameAKA, &userDB.Country, &r.PlayStyle, &r.FavouriteMode, &b.Icon,
+		&userDB.UsernameAKA, &userDB.Country, &r.FavouriteMode, &b.Icon,
 		&b.Name, &can, &show, &r.SilenceInfo.Reason,
 		&r.SilenceInfo.End, &r.CMNotes, &r.BanDate, &r.Email, &r.Clan.ID, &userDB.UserTitle,
 		&r.AccentColour, &r.AkatsukiPlusMonths,

@@ -185,6 +185,12 @@ const newestSetsQuery = `
 				AND beatmaps.hit_length / CASE WHEN beatmap_pp.mods & 64 THEN 1.5 WHEN beatmap_pp.mods & 256 THEN 0.75 ELSE 1 END BETWEEN :min_length AND :max_length
 				AND beatmaps.bpm * CASE WHEN beatmap_pp.mods & 64 THEN 1.5 WHEN beatmap_pp.mods & 256 THEN 0.75 ELSE 1 END BETWEEN :min_bpm AND :max_bpm
 				AND (:key_count = 0 OR beatmaps.key_count = :key_count)
+				AND (:word_1 = '%' OR beatmaps.search_text LIKE :word_1)
+				AND (:word_2 = '%' OR beatmaps.search_text LIKE :word_2)
+				AND (:word_3 = '%' OR beatmaps.search_text LIKE :word_3)
+				AND (:word_4 = '%' OR beatmaps.search_text LIKE :word_4)
+				AND (:word_5 = '%' OR beatmaps.search_text LIKE :word_5)
+				AND (:word_6 = '%' OR beatmaps.search_text LIKE :word_6)
 				AND (NOT :only_here OR beatmaps.ranked <> beatmaps.bancho_ranked_status)
 				AND NOT (:not_played_by <> 0 AND :playstyle = 0 AND EXISTS (
 					SELECT 1 FROM scores
@@ -232,6 +238,12 @@ const mostPlayedSetsQuery = `
 				AND beatmaps.hit_length / CASE WHEN beatmap_pp.mods & 64 THEN 1.5 WHEN beatmap_pp.mods & 256 THEN 0.75 ELSE 1 END BETWEEN :min_length AND :max_length
 				AND beatmaps.bpm * CASE WHEN beatmap_pp.mods & 64 THEN 1.5 WHEN beatmap_pp.mods & 256 THEN 0.75 ELSE 1 END BETWEEN :min_bpm AND :max_bpm
 				AND (:key_count = 0 OR beatmaps.key_count = :key_count)
+				AND (:word_1 = '%' OR beatmaps.search_text LIKE :word_1)
+				AND (:word_2 = '%' OR beatmaps.search_text LIKE :word_2)
+				AND (:word_3 = '%' OR beatmaps.search_text LIKE :word_3)
+				AND (:word_4 = '%' OR beatmaps.search_text LIKE :word_4)
+				AND (:word_5 = '%' OR beatmaps.search_text LIKE :word_5)
+				AND (:word_6 = '%' OR beatmaps.search_text LIKE :word_6)
 				AND (NOT :only_here OR beatmaps.ranked <> beatmaps.bancho_ranked_status)
 				AND NOT (:not_played_by <> 0 AND :playstyle = 0 AND EXISTS (
 					SELECT 1 FROM scores
@@ -374,6 +386,12 @@ const farmedSetsQuery = `
 		AND beatmaps.hit_length / CASE WHEN beatmap_pp.mods & 64 THEN 1.5 WHEN beatmap_pp.mods & 256 THEN 0.75 ELSE 1 END BETWEEN :min_length AND :max_length
 		AND beatmaps.bpm * CASE WHEN beatmap_pp.mods & 64 THEN 1.5 WHEN beatmap_pp.mods & 256 THEN 0.75 ELSE 1 END BETWEEN :min_bpm AND :max_bpm
 		AND (:key_count = 0 OR beatmaps.key_count = :key_count)
+		AND (:word_1 = '%' OR beatmaps.search_text LIKE :word_1)
+		AND (:word_2 = '%' OR beatmaps.search_text LIKE :word_2)
+		AND (:word_3 = '%' OR beatmaps.search_text LIKE :word_3)
+		AND (:word_4 = '%' OR beatmaps.search_text LIKE :word_4)
+		AND (:word_5 = '%' OR beatmaps.search_text LIKE :word_5)
+		AND (:word_6 = '%' OR beatmaps.search_text LIKE :word_6)
 		AND (NOT :only_here OR beatmaps.ranked <> beatmaps.bancho_ranked_status)
 		AND played.beatmap_id IS NULL
 	GROUP BY beatmaps.beatmapset_id
@@ -593,19 +611,37 @@ func (n nomination) by() *nominator {
 // setsQueries returns the queries that find the sets fastest. If the first one
 // doesn't fill the page, the next one has to look.
 func (s beatmapsetSearch) setsQueries() []string {
-	hasText := s.Word1 != "%"
 	switch {
 	case s.TagCount > 0:
 		return []string{taggedSetsQuery}
-	case hasText || (s.OnlyHere && s.Sort == "newest"):
+	case s.OnlyHere && s.Sort == "newest":
 		return []string{matchingSetsQuery}
 	case s.Sort == "newest":
 		return []string{newestSetsQuery, matchingSetsQuery}
 	case s.Sort == "plays":
 		return []string{mostPlayedSetsQuery, matchingSetsQuery}
-	default:
+	case s.Word1 == "%":
 		return []string{farmedSetsQuery}
+	case s.Sort == "popular":
+		// Only what somebody farms is popular, so all of that comes before the rest.
+		return []string{farmedSetsQuery, matchingSetsQuery}
+	default:
+		return []string{matchingSetsQuery}
 	}
+}
+
+// eitherMods is how the queries choose the rows of beatmap_pp.
+const eitherMods = "((:usual_mods AND beatmap_pp.is_usual = 1) OR (NOT :usual_mods AND beatmap_pp.mods = :mods))"
+
+// withoutOtherMods leaves out the half of eitherMods that doesn't apply. MySQL
+// would still read its column, which the index for these mods doesn't have, so it
+// would look up every row in the table.
+func (s beatmapsetSearch) withoutOtherMods(query string) string {
+	chosen := "beatmap_pp.mods = :mods"
+	if s.UsualMods {
+		chosen = "beatmap_pp.is_usual = 1"
+	}
+	return strings.ReplaceAll(query, eitherMods, chosen)
 }
 
 // findSets returns a page of the sets that fit, each with its pick, and whether
@@ -615,7 +651,7 @@ func findSets(db *sqlx.DB, search beatmapsetSearch) (found []foundSet, hasMore b
 	oneMore.Length++
 	var ids []int
 	for _, setsQuery := range search.setsQueries() {
-		query, args, err := sqlx.Named(setsQuery, oneMore)
+		query, args, err := sqlx.Named(search.withoutOtherMods(setsQuery), oneMore)
 		if err != nil {
 			return nil, false, err
 		}
@@ -634,7 +670,7 @@ func findSets(db *sqlx.DB, search beatmapsetSearch) (found []foundSet, hasMore b
 		ids = ids[:search.Length]
 	}
 
-	query, args, err := sqlx.Named(picksQuery, struct {
+	query, args, err := sqlx.Named(search.withoutOtherMods(picksQuery), struct {
 		beatmapsetSearch
 		Sets []int `db:"sets"`
 	}{search, ids})

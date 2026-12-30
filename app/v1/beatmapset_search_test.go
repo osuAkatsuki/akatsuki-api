@@ -142,8 +142,11 @@ func TestBeatmapsetSearchStartsWithWhatFindsTheSetsFastest(t *testing.T) {
 		{"loved", map[string]string{"status": "loved"}, []string{newestSetsQuery, matchingSetsQuery}},
 		{"plays", map[string]string{"sort": "plays", "only_akatsuki": "1"}, []string{mostPlayedSetsQuery, matchingSetsQuery}},
 		{"last nominated", map[string]string{"sort": "newest", "only_akatsuki": "1"}, []string{matchingSetsQuery}},
-		{"a text", map[string]string{"q": "night"}, []string{matchingSetsQuery}},
-		{"a text, by plays", map[string]string{"q": "night", "sort": "plays"}, []string{matchingSetsQuery}},
+		{"a text", map[string]string{"q": "night"}, []string{farmedSetsQuery, matchingSetsQuery}},
+		{"a text, by pp", map[string]string{"q": "night", "sort": "pp"}, []string{matchingSetsQuery}},
+		{"a text, by plays", map[string]string{"q": "night", "sort": "plays"}, []string{mostPlayedSetsQuery, matchingSetsQuery}},
+		{"a text, newest", map[string]string{"q": "night", "sort": "newest"}, []string{newestSetsQuery, matchingSetsQuery}},
+		{"a text, last nominated", map[string]string{"q": "night", "sort": "newest", "only_akatsuki": "1"}, []string{matchingSetsQuery}},
 		{"best match", map[string]string{"tags": "15", "sort": "match"}, []string{taggedSetsQuery}},
 		{"a tag, by plays", map[string]string{"tags": "15", "sort": "plays"}, []string{taggedSetsQuery}},
 		{"a tag and a text", map[string]string{"tags": "15", "q": "night", "sort": "newest"}, []string{taggedSetsQuery}},
@@ -169,9 +172,9 @@ func TestEveryBeatmapsetSearchQueryHasEveryFilter(t *testing.T) {
 		query   string
 		filters [][]string
 	}{
-		"newest":      {newestSetsQuery, [][]string{filters}},
-		"most played": {mostPlayedSetsQuery, [][]string{filters}},
-		"farmed":      {farmedSetsQuery, [][]string{filters}},
+		"newest":      {newestSetsQuery, [][]string{filters, words}},
+		"most played": {mostPlayedSetsQuery, [][]string{filters, words}},
+		"farmed":      {farmedSetsQuery, [][]string{filters, words}},
 		"matching":    {matchingSetsQuery, [][]string{filters, words}},
 		"tagged":      {taggedSetsQuery, [][]string{filters, words, tags}},
 		"picks":       {picksQuery, [][]string{filters, words, tags}},
@@ -180,6 +183,24 @@ func TestEveryBeatmapsetSearchQueryHasEveryFilter(t *testing.T) {
 			if !strings.Contains(test.query, filter) {
 				t.Errorf("the query for %s ignores %s", name, filter)
 			}
+		}
+	}
+}
+
+// If a query spells the condition differently, it isn't replaced, and searches
+// with mods get slow.
+func TestEveryBeatmapsetSearchQueryOnlyReadsTheModsItNeeds(t *testing.T) {
+	for name, query := range map[string]string{
+		"newest": newestSetsQuery, "most played": mostPlayedSetsQuery, "farmed": farmedSetsQuery,
+		"matching": matchingSetsQuery, "tagged": taggedSetsQuery, "picks": picksQuery,
+	} {
+		usual := beatmapsetSearch{UsualMods: true}.withoutOtherMods(query)
+		if strings.Contains(usual, ":mods") || !strings.Contains(usual, "beatmap_pp.is_usual = 1") {
+			t.Errorf("the query for %s with the usual mods also reads others", name)
+		}
+		chosen := beatmapsetSearch{}.withoutOtherMods(query)
+		if strings.Contains(chosen, "is_usual") || !strings.Contains(chosen, "beatmap_pp.mods = :mods") {
+			t.Errorf("the query for %s with chosen mods also reads the usual ones", name)
 		}
 	}
 }

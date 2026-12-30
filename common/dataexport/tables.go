@@ -25,11 +25,10 @@ var tables = []table{
 		WHERE u.id = :user_id`},
 	{"profile_background.json", `
 		SELECT
-			type, value,
-			CONCAT('https://media.akatsuki.gg/uploads/', upload_id, '/2400.webp') AS picture,
-			FROM_UNIXTIME(time) AS changed_at
-		FROM profile_backgrounds
-		WHERE uid = :user_id`},
+			profile_background_colour AS colour,
+			CONCAT('https://media.akatsuki.gg/uploads/', profile_background_upload_id, '/2400.webp') AS picture
+		FROM users
+		WHERE id = :user_id AND (profile_background_colour IS NOT NULL OR profile_background_upload_id IS NOT NULL)`},
 	{"badges.json", `
 		SELECT b.name
 		FROM user_badges ub

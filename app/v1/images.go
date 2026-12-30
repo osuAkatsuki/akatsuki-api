@@ -3,7 +3,6 @@ package v1
 import (
 	"regexp"
 	"strings"
-	"time"
 
 	"github.com/osuAkatsuki/akatsuki-api/common"
 	"github.com/osuAkatsuki/akatsuki-api/common/assets"
@@ -47,23 +46,18 @@ func UsersSelfAvatarPOST(md common.MethodData) common.CodeMessager {
 	return common.SimpleResponse(200, "Your avatar was changed.")
 }
 
-// Types of backgrounds, as profile_backgrounds stores them.
-const (
-	backgroundNone = iota
-	backgroundImage
-	backgroundColour
-	backgroundGIF
-)
-
-// profileBackground is what's behind a player's name.
+// profileBackground is what's behind a player's name: a colour or a picture.
 type profileBackground struct {
-	Type int `json:"type"`
-	// Value is a colour such as "#ff66aa", if it's one.
+	// Colour is one such as "#ff66aa", or empty.
+	Colour string `json:"colour"`
+	// URLs is null if it's a colour.
+	URLs *common.BackgroundURLs `json:"urls"`
+
+	// TODO: remove these three once the website doesn't require them anymore. Type is 2 for a colour, which is then the
+	// value, and otherwise 0 for no background, as the website before that can't show pictures from the URLs.
+	Type  int    `json:"type"`
 	Value string `json:"value"`
-	// URLs is null if it isn't a picture.
-	URLs *common.BackgroundURLs `json:"urls" db:"upload_id"`
-	// Time is when it was changed. TODO: remove it once the website doesn't require it anymore.
-	Time int64 `json:"time"`
+	Time  int64  `json:"time"`
 }
 
 var colourRegex = regexp.MustCompile("^#([a-f0-9]{6}|[a-f0-9]{3})$")
@@ -82,7 +76,7 @@ func UsersSelfBackgroundPOST(md common.MethodData) common.CodeMessager {
 		return ErrBadJSON
 	}
 	if request.Colour == "" {
-		return saveBackgroundColour(md, backgroundNone, "")
+		return saveBackgroundColour(md, nil)
 	}
 	if md.User.UserPrivileges&common.UserPrivilegeDonor == 0 {
 		return errNotSupporter
@@ -91,7 +85,7 @@ func UsersSelfBackgroundPOST(md common.MethodData) common.CodeMessager {
 	if !colourRegex.MatchString(colour) {
 		return errWrongColour
 	}
-	return saveBackgroundColour(md, backgroundColour, colour)
+	return saveBackgroundColour(md, &colour)
 }
 
 // UsersSelfBackgroundImagePOST saves the image in the body as the background of the player's profile.
@@ -105,13 +99,12 @@ func UsersSelfBackgroundImagePOST(md common.MethodData) common.CodeMessager {
 	return common.SimpleResponse(200, "Your profile background has been saved.")
 }
 
-func saveBackgroundColour(md common.MethodData, kind int, colour string) common.CodeMessager {
+// saveBackgroundColour replaces the background of the player's profile with a colour, or with nothing if it's nil.
+func saveBackgroundColour(md common.MethodData, colour *string) common.CodeMessager {
 	_, err := md.DB.Exec(`
-		INSERT INTO profile_backgrounds (uid, time, type, value, upload_id)
-		VALUES (?, ?, ?, ?, NULL) AS new
-		ON DUPLICATE KEY UPDATE
-			time = new.time, type = new.type, value = new.value, upload_id = new.upload_id`,
-		md.ID(), time.Now().Unix(), kind, colour)
+		UPDATE users
+		SET profile_background_colour = ?, profile_background_upload_id = NULL
+		WHERE id = ?`, colour, md.ID())
 	if err != nil {
 		md.Err(err)
 		return Err500

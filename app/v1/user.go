@@ -292,9 +292,10 @@ func UserFullGET(md common.MethodData) common.CodeMessager {
 	var (
 		b singleBadge
 
-		can    bool
-		show   bool
-		userDB userDataDB
+		can        bool
+		show       bool
+		userDB     userDataDB
+		background profileBackground
 	)
 	// Scan user information into response
 	err := md.DB.QueryRow(`
@@ -303,7 +304,8 @@ func UserFullGET(md common.MethodData) common.CodeMessager {
 			username_aka, country, favourite_mode, custom_badge_icon,
 			custom_badge_name, can_custom_badge, show_custom_badge, silence_reason,
 			silence_end, notes, ban_datetime, email, clan_id, user_title,
-			accent_colour, akatsuki_plus_months, avatar_upload_id
+			accent_colour, akatsuki_plus_months, avatar_upload_id,
+			COALESCE(profile_background_colour, ''), profile_background_upload_id
 		FROM users
 		WHERE `+whereClause+` AND `+md.User.OnlyUserPublic(true),
 		userIdParam,
@@ -313,6 +315,7 @@ func UserFullGET(md common.MethodData) common.CodeMessager {
 		&b.Name, &can, &show, &r.SilenceInfo.Reason,
 		&r.SilenceInfo.End, &r.CMNotes, &r.BanDate, &r.Email, &r.Clan.ID, &userDB.UserTitle,
 		&r.AccentColour, &r.AkatsukiPlusMonths, &userDB.AvatarURLs,
+		&background.Colour, &background.URLs,
 	)
 	switch {
 	case err == sql.ErrNoRows:
@@ -333,13 +336,11 @@ func UserFullGET(md common.MethodData) common.CodeMessager {
 		r.AccentColour, r.AkatsukiPlusMonths = "", 0
 	}
 
-	var background profileBackground
-	err = md.DB.Get(&background, "SELECT type, value, upload_id, time FROM profile_backgrounds WHERE uid = ?", userDB.ID)
-	if err == nil {
+	if background.Colour != "" {
+		background.Type, background.Value = 2, background.Colour
+	}
+	if background.Colour != "" || background.URLs != nil {
 		r.Background = &background
-	} else if err != sql.ErrNoRows {
-		md.Err(err)
-		return Err500
 	}
 
 	// Scan stats into response for all gamemodes, across vn/rx/ap

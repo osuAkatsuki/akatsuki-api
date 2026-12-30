@@ -15,7 +15,7 @@ func assetsService(t *testing.T, handler http.HandlerFunc) service {
 	return service{server.URL, "key"}
 }
 
-func TestAvatarsAreSentWithTheirSender(t *testing.T) {
+func TestPicturesAreSentWithTheirSender(t *testing.T) {
 	picture := "\x89PNG\r\n--not a boundary\r\n\x00"
 	assets := assetsService(t, func(_ http.ResponseWriter, request *http.Request) {
 		if request.Method != http.MethodPut || request.URL.Path != "/api/v1/users/1001/avatar" {
@@ -35,7 +35,8 @@ func TestAvatarsAreSentWithTheirSender(t *testing.T) {
 			t.Errorf("got %q (%v), want %q", content, err, picture)
 		}
 	})
-	if err := assets.changeAvatar(1001, []byte(picture), Sender{"2001:db8::1", "Firefox"}); err != nil {
+	sender := senderFields(Sender{"2001:db8::1", "Firefox"})
+	if err := assets.put("/api/v1/users/1001/avatar", []byte(picture), sender); err != nil {
 		t.Error(err)
 	}
 }
@@ -49,12 +50,13 @@ func TestRefusalsSayWhy(t *testing.T) {
 		{422, `{"code": "too_big"}`, ErrTooBig},
 		{422, `{"code": "not_a_picture"}`, ErrNotAPicture},
 		{503, `{"code": "busy"}`, ErrBusy},
+		{404, `{"code": "clan_not_found"}`, ErrNoSuchClan},
 	} {
 		assets := assetsService(t, func(response http.ResponseWriter, _ *http.Request) {
 			response.WriteHeader(answer.status)
 			io.WriteString(response, answer.body)
 		})
-		if err := assets.changeAvatar(1001, nil, Sender{}); err != answer.want {
+		if err := assets.put("/api/v1/users/1001/avatar", nil, nil); err != answer.want {
 			t.Errorf("got %v for %s, want %v", err, answer.body, answer.want)
 		}
 	}
@@ -74,7 +76,7 @@ func TestOtherAnswersAreErrors(t *testing.T) {
 			response.WriteHeader(answer.status)
 			io.WriteString(response, answer.body)
 		})
-		err := assets.changeAvatar(1001, nil, Sender{})
+		err := assets.put("/api/v1/users/1001/avatar", nil, nil)
 		if err == nil || errors.Is(err, ErrTooBig) || errors.Is(err, ErrNotAPicture) || errors.Is(err, ErrBusy) {
 			t.Errorf("got %v for %d %s", err, answer.status, answer.body)
 		}

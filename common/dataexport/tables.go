@@ -24,9 +24,11 @@ var tables = []table{
 		LEFT JOIN clans c ON c.id = u.clan_id
 		WHERE u.id = :user_id`},
 	{"profile_background.json", `
-		SELECT type, value, FROM_UNIXTIME(time) AS changed_at
-		FROM profile_backgrounds
-		WHERE uid = :user_id`},
+		SELECT
+			profile_background_colour AS colour,
+			CONCAT('https://media.akatsuki.gg/uploads/', profile_background_upload_id, '/2400.webp') AS picture
+		FROM users
+		WHERE id = :user_id AND (profile_background_colour IS NOT NULL OR profile_background_upload_id IS NOT NULL)`},
 	{"badges.json", `
 		SELECT b.name
 		FROM user_badges ub
@@ -38,7 +40,11 @@ var tables = []table{
 		JOIN tourmnt_badges b ON b.id = ub.badge
 		WHERE ub.user = :user_id`},
 	{"owned_clan.json", `
-		SELECT name, tag, description, icon, background, invite
+		SELECT
+			name, tag, description,
+			CONCAT('https://media.akatsuki.gg/uploads/', icon_upload_id, '/256.webp') AS icon,
+			CONCAT('https://media.akatsuki.gg/uploads/', background_upload_id, '/2400.webp') AS background,
+			invite
 		FROM clans
 		WHERE owner = :user_id`},
 	{"ip_addresses.json", `

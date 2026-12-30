@@ -47,7 +47,7 @@ type leaderboardResponse struct {
 const lbUserQuery = `
 		SELECT
 			users.id, users.username, users.register_datetime, users.privileges, users.latest_activity,
-			users.username_aka, users.country, users.user_title, users.favourite_mode,
+			users.username_aka, users.country, users.user_title, users.favourite_mode, users.avatar_upload_id,
 
 			user_stats.ranked_score, user_stats.total_score, user_stats.playcount,
 			user_stats.replays_watched, user_stats.total_hits,
@@ -63,7 +63,7 @@ func leaderboardByScore(page int, length int, rx int, modeInt int, country strin
 		rows, err = md.DB.Query(`
 			SELECT
 				users.id, users.username, users.register_datetime, users.privileges, users.latest_activity,
-				users.username_aka, users.country, users.user_title, users.favourite_mode,
+				users.username_aka, users.country, users.user_title, users.favourite_mode, users.avatar_upload_id,
 
 				user_stats.ranked_score, user_stats.total_score, user_stats.playcount,
 				user_stats.replays_watched, user_stats.total_hits,
@@ -77,7 +77,7 @@ func leaderboardByScore(page int, length int, rx int, modeInt int, country strin
 		rows, err = md.DB.Query(`
 			SELECT
 				users.id, users.username, users.register_datetime, users.privileges, users.latest_activity,
-				users.username_aka, users.country, users.user_title, users.favourite_mode,
+				users.username_aka, users.country, users.user_title, users.favourite_mode, users.avatar_upload_id,
 
 				user_stats.ranked_score, user_stats.total_score, user_stats.playcount,
 				user_stats.replays_watched, user_stats.total_hits,
@@ -101,7 +101,7 @@ func leaderboardByScore(page int, length int, rx int, modeInt int, country strin
 		err := rows.Scan(
 			&userDB.ID, &userDB.Username, &userDB.RegisteredOn, &userDB.Privileges, &userDB.LatestActivity,
 
-			&userDB.UsernameAKA, &userDB.Country, &userDB.UserTitle, &userDB.FavouriteMode,
+			&userDB.UsernameAKA, &userDB.Country, &userDB.UserTitle, &userDB.FavouriteMode, &userDB.AvatarURLs,
 
 			&chosenMode.RankedScore, &chosenMode.TotalScore, &chosenMode.PlayCount,
 			&chosenMode.ReplaysWatched, &chosenMode.TotalHits,
@@ -187,7 +187,7 @@ func LeaderboardGET(md common.MethodData) common.CodeMessager {
 		err := rows.Scan(
 			&userDB.ID, &userDB.Username, &userDB.RegisteredOn, &userDB.Privileges, &userDB.LatestActivity,
 
-			&userDB.UsernameAKA, &userDB.Country, &userDB.UserTitle, &userDB.FavouriteMode,
+			&userDB.UsernameAKA, &userDB.Country, &userDB.UserTitle, &userDB.FavouriteMode, &userDB.AvatarURLs,
 
 			&chosenMode.RankedScore, &chosenMode.TotalScore, &chosenMode.PlayCount,
 			&chosenMode.ReplaysWatched, &chosenMode.TotalHits,

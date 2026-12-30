@@ -47,7 +47,7 @@ func FriendsGET(md common.MethodData) common.CodeMessager {
 	myFriendsQuery := `
 SELECT
 	users.id, users.username, users.register_datetime, users.privileges, users.latest_activity,
-	users.username_aka, users.country
+	users.username_aka, users.country, users.avatar_upload_id
 FROM users_relationships
 INNER JOIN users
 ON users_relationships.user2 = users.id
@@ -104,7 +104,7 @@ func FollowersGET(md common.MethodData) common.CodeMessager {
 	myFollowersQuery := `
 	SELECT 
 		users.id, users.username, users.register_datetime, users.privileges, users.latest_activity,
-		users.username_aka, users.country
+		users.username_aka, users.country, users.avatar_upload_id
 	FROM 
 		users_relationships 
 	INNER JOIN 
@@ -137,7 +137,7 @@ func FollowersGET(md common.MethodData) common.CodeMessager {
 		u := userData{}
 		err = results.Scan(
 			&u.ID, &u.Username, &u.RegisteredOn, &u.Privileges, &u.LatestActivity,
-			&u.UsernameAKA, &u.Country,
+			&u.UsernameAKA, &u.Country, &u.AvatarURLs,
 		)
 
 		if err != nil {
@@ -157,7 +157,7 @@ func FollowersGET(md common.MethodData) common.CodeMessager {
 }
 
 func friendPuts(md common.MethodData, row *sql.Rows) (user friendData) {
-	err := row.Scan(&user.ID, &user.Username, &user.RegisteredOn, &user.Privileges, &user.LatestActivity, &user.UsernameAKA, &user.Country)
+	err := row.Scan(&user.ID, &user.Username, &user.RegisteredOn, &user.Privileges, &user.LatestActivity, &user.UsernameAKA, &user.Country, &user.AvatarURLs)
 	if err != nil {
 		md.Err(err)
 		return

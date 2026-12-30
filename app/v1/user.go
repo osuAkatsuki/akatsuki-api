@@ -26,6 +26,7 @@ type userDataDB struct {
 	LatestActivity common.UnixTimestamp `db:"latest_activity"`
 	Country        string               `db:"country"`
 	UserTitle      sql.NullString       `db:"user_title"`
+	AvatarURLs     common.AvatarURLs    `db:"avatar_upload_id"`
 }
 
 // userData is used for API responses (contains userTitleResponse)
@@ -38,6 +39,7 @@ type userData struct {
 	LatestActivity common.UnixTimestamp `json:"latest_activity"`
 	Country        string               `json:"country"`
 	UserTitle      userTitleResponse    `json:"user_title"`
+	AvatarURLs     common.AvatarURLs    `json:"avatar_urls" db:"avatar_upload_id"`
 }
 
 // toUserData converts userDataDB to userData with proper title conversion
@@ -50,6 +52,7 @@ func (udb *userDataDB) toUserData(eligibleTitles []eligibleTitle) userData {
 		Privileges:     udb.Privileges,
 		LatestActivity: udb.LatestActivity,
 		Country:        udb.Country,
+		AvatarURLs:     udb.AvatarURLs,
 	}
 
 	u.UserTitle = resolveUserTitle(udb.UserTitle, eligibleTitles)
@@ -59,7 +62,7 @@ func (udb *userDataDB) toUserData(eligibleTitles []eligibleTitle) userData {
 
 const userFields = `
 SELECT users.id, users.username, users.register_datetime, users.privileges,
-users.latest_activity, users.username_aka, users.country, users.user_title
+users.latest_activity, users.username_aka, users.country, users.user_title, users.avatar_upload_id
 FROM users
 `
 
@@ -300,7 +303,7 @@ func UserFullGET(md common.MethodData) common.CodeMessager {
 			username_aka, country, favourite_mode, custom_badge_icon,
 			custom_badge_name, can_custom_badge, show_custom_badge, silence_reason,
 			silence_end, notes, ban_datetime, email, clan_id, user_title,
-			accent_colour, akatsuki_plus_months
+			accent_colour, akatsuki_plus_months, avatar_upload_id
 		FROM users
 		WHERE `+whereClause+` AND `+md.User.OnlyUserPublic(true),
 		userIdParam,
@@ -309,7 +312,7 @@ func UserFullGET(md common.MethodData) common.CodeMessager {
 		&userDB.UsernameAKA, &userDB.Country, &r.FavouriteMode, &b.Icon,
 		&b.Name, &can, &show, &r.SilenceInfo.Reason,
 		&r.SilenceInfo.End, &r.CMNotes, &r.BanDate, &r.Email, &r.Clan.ID, &userDB.UserTitle,
-		&r.AccentColour, &r.AkatsukiPlusMonths,
+		&r.AccentColour, &r.AkatsukiPlusMonths, &userDB.AvatarURLs,
 	)
 	switch {
 	case err == sql.ErrNoRows:
@@ -654,8 +657,9 @@ type userLookupResponse struct {
 	Users []lookupUser `json:"users"`
 }
 type lookupUser struct {
-	ID       int    `json:"id"`
-	Username string `json:"username"`
+	ID         int               `json:"id"`
+	Username   string            `json:"username"`
+	AvatarURLs common.AvatarURLs `json:"avatar_urls"`
 }
 
 // UserLookupGET does a quick lookup of users beginning with the passed
@@ -681,7 +685,7 @@ func UserLookupGET(md common.MethodData) common.CodeMessager {
 		email = md.Query("name")
 	}
 
-	rows, err := md.DB.Query("SELECT users.id, users.username FROM users WHERE "+
+	rows, err := md.DB.Query("SELECT users.id, users.username, users.avatar_upload_id FROM users WHERE "+
 		"(username_safe LIKE ? OR email = ?) AND "+
 		md.User.OnlyUserPublic(true)+" LIMIT 25", name, email)
 	if err != nil {
@@ -692,7 +696,7 @@ func UserLookupGET(md common.MethodData) common.CodeMessager {
 	var r userLookupResponse
 	for rows.Next() {
 		var l lookupUser
-		err := rows.Scan(&l.ID, &l.Username)
+		err := rows.Scan(&l.ID, &l.Username, &l.AvatarURLs)
 		if err != nil {
 			continue // can't be bothered to handle properly
 		}

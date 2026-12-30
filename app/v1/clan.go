@@ -656,7 +656,7 @@ func ClanMembersGET(md common.MethodData) common.CodeMessager {
 	for rows.Next() {
 		userDB := userDataDB{}
 
-		err = rows.Scan(&userDB.ID, &userDB.Username, &userDB.RegisteredOn, &userDB.Privileges, &userDB.LatestActivity, &userDB.UsernameAKA, &userDB.Country, &userDB.UserTitle)
+		err = rows.Scan(&userDB.ID, &userDB.Username, &userDB.RegisteredOn, &userDB.Privileges, &userDB.LatestActivity, &userDB.UsernameAKA, &userDB.Country, &userDB.UserTitle, &userDB.AvatarURLs)
 		if err != nil {
 			md.Err(err)
 			return Err500
@@ -669,20 +669,7 @@ func ClanMembersGET(md common.MethodData) common.CodeMessager {
 			return Err500
 		}
 
-		// Convert to API response format
-		a := userData{
-			ID:             userDB.ID,
-			Username:       userDB.Username,
-			UsernameAKA:    userDB.UsernameAKA,
-			RegisteredOn:   userDB.RegisteredOn,
-			Privileges:     userDB.Privileges,
-			LatestActivity: userDB.LatestActivity,
-			Country:        userDB.Country,
-		}
-
-		a.UserTitle = resolveUserTitle(userDB.UserTitle, eligibleTitles)
-
-		cmd.Members = append(cmd.Members, a)
+		cmd.Members = append(cmd.Members, userDB.toUserData(eligibleTitles))
 	}
 	res := struct {
 		common.ResponseBase

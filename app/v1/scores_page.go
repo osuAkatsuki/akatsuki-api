@@ -18,10 +18,6 @@ type scoresPage struct {
 }
 
 func requestedScoresPage(md common.MethodData) (scoresPage, common.CodeMessager) {
-	if common.Int(md.Query("p")) > 1 {
-		return scoresPage{}, common.SimpleResponse(400,
-			"p can't go past the first page. For the next page, pass the id of the last score you got as after.")
-	}
 	page := scoresPage{limit: common.Paginate("1", md.Query("l"), maxScoresPerPage)}
 	if md.Query("after") == "" {
 		return page, nil

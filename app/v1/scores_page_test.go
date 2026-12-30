@@ -21,9 +21,9 @@ func requestWithQuery(query string) common.MethodData {
 }
 
 // Without a database, these only pass if it isn't asked.
-func TestPlayerScoresRefusePagesTheyCannotFind(t *testing.T) {
+func TestPlayerScoresRefuseInvalidCursors(t *testing.T) {
 	for list, handler := range playerScoreLists {
-		for _, query := range []string{"p=2", "p=1569&l=100", "p=2&after=5", "after=x", "after=-1", "after=0", "after=1.5"} {
+		for _, query := range []string{"after=x", "after=-1", "after=0", "after=1.5"} {
 			if code := handler(requestWithQuery("id=1000&" + query)).GetCode(); code != 400 {
 				t.Errorf("%s answered %q with %d, want 400", list, query, code)
 			}
@@ -31,8 +31,8 @@ func TestPlayerScoresRefusePagesTheyCannotFind(t *testing.T) {
 	}
 }
 
-func TestTheFirstPageOfScoresNeedsNoCursor(t *testing.T) {
-	for _, query := range []string{"", "p=1", "p=0", "after=", "p=1&l=100"} {
+func TestWithoutACursorItIsTheFirstPageOfScores(t *testing.T) {
+	for _, query := range []string{"", "p=1", "p=2", "after=", "p=1569&l=100"} {
 		page, refusal := requestedScoresPage(requestWithQuery(query))
 		if refusal != nil || page.after != 0 {
 			t.Errorf("%q is the page after %d (%v), want the first", query, page.after, refusal)

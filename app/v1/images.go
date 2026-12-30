@@ -7,14 +7,13 @@ import (
 	"image"
 	"image/gif"
 	"image/jpeg"
-	"image/png"
+	_ "image/png" // Lets image.Decode read PNGs
 	"regexp"
 	"strings"
 	"time"
 
-	"golang.org/x/image/draw"
-
 	"github.com/osuAkatsuki/akatsuki-api/common"
+	"github.com/osuAkatsuki/akatsuki-api/common/assets"
 	"github.com/osuAkatsuki/akatsuki-api/common/storage"
 )
 
@@ -22,13 +21,12 @@ const (
 	MaxImageBytes  = 10 << 20
 	maxImageSide   = 4096
 	maxImagePixels = 12_000_000
-
-	avatarSide = 256
 )
 
 var (
 	errImageTooBig = common.Refuse(422, "image_too_big", "The image must be at most 4096 pixels on each side and 12 megapixels total.")
 	errNotAnImage  = common.Refuse(422, "not_an_image", "Only PNG, JPEG and GIF images can be used.")
+	errNotAnAvatar = common.Refuse(422, "not_an_image", "Only PNG, JPEG, GIF and WebP images can be used.")
 )
 
 var errDimensions = errors.New("the image has too many pixels")
@@ -210,46 +208,25 @@ func refuseImage(err error) common.CodeMessager {
 	return errNotAnImage
 }
 
-// shrink returns an image that fits into a square, with the same proportions.
-func shrink(original image.Image, side int) image.Image {
-	width, height := original.Bounds().Dx(), original.Bounds().Dy()
-	if width <= side && height <= side {
-		return original
-	}
-	newWidth, newHeight := side, max(1, height*side/width)
-	if height > width {
-		newWidth, newHeight = max(1, width*side/height), side
-	}
-	small := image.NewNRGBA(image.Rect(0, 0, newWidth, newHeight))
-	draw.CatmullRom.Scale(small, small.Bounds(), original, original.Bounds(), draw.Src, nil)
-	return small
-}
-
-// UsersSelfAvatarPOST saves the image in the body as the player's avatar.
+// UsersSelfAvatarPOST makes the image in the body the player's avatar.
 func UsersSelfAvatarPOST(md common.MethodData) common.CodeMessager {
-	content := md.Ctx.PostBody()
-	if _, err := imageFormat(content); err != nil {
-		return refuseImage(err)
-	}
-	done := openImages()
-	if done == nil {
+	err := assets.ChangeAvatar(md.ID(), md.Ctx.PostBody(), assets.Sender{
+		IPAddress: md.ClientIP(),
+		UserAgent: string(md.Ctx.UserAgent()),
+	})
+	switch err {
+	case nil:
+		return common.SimpleResponse(200, "Your avatar was changed.")
+	case assets.ErrTooBig:
+		return errImageTooBig
+	case assets.ErrNotAPicture:
+		return errNotAnAvatar
+	case assets.ErrBusy:
 		return errBusy
-	}
-	defer done()
-	uploaded, _, err := image.Decode(bytes.NewReader(content))
-	if err != nil {
-		return refuseImage(err)
-	}
-	var avatar bytes.Buffer
-	if err := png.Encode(&avatar, shrink(uploaded, avatarSide)); err != nil {
+	default:
 		md.Err(err)
 		return Err500
 	}
-	if err := storage.Put(fmt.Sprintf("avatars/%d.png", md.ID()), "image/png", avatar.Bytes()); err != nil {
-		md.Err(err)
-		return Err500
-	}
-	return common.SimpleResponse(200, "Your avatar was changed.")
 }
 
 // Types of backgrounds, as profile_backgrounds stores them.

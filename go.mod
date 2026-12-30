@@ -18,7 +18,6 @@ require (
 	github.com/valyala/fasthttp v1.34.0
 	golang.org/x/crypto v0.62.0
 	golang.org/x/exp v0.0.0-20231110203233-9a3e6036ecaa
-	golang.org/x/image v0.49.0
 	golang.org/x/net v0.65.0
 	golang.org/x/sync v0.25.0
 	gopkg.in/redis.v5 v5.2.9

@@ -636,6 +636,8 @@ func ClanMembersGET(md common.MethodData) common.CodeMessager {
 		return Err500
 	}
 	defer rows.Close()
+	var found []userDataDB
+	var ids []int
 	for rows.Next() {
 		userDB := userDataDB{}
 
@@ -644,15 +646,17 @@ func ClanMembersGET(md common.MethodData) common.CodeMessager {
 			md.Err(err)
 			return Err500
 		}
-
-		var eligibleTitles []eligibleTitle
-		eligibleTitles, err = getEligibleTitles(md, userDB.ID, userDB.Privileges)
-		if err != nil {
-			md.Err(err)
-			return Err500
-		}
-
-		cmd.Members = append(cmd.Members, userDB.toUserData(eligibleTitles))
+		found = append(found, userDB)
+		ids = append(ids, userDB.ID)
+	}
+	badges, err := queryBadgeIDs(md.DB, ids)
+	if err != nil {
+		md.Err(err)
+		return Err500
+	}
+	for i := range found {
+		titles := eligibleTitlesWith(found[i].Privileges, badges[found[i].ID])
+		cmd.Members = append(cmd.Members, found[i].toUserData(titles))
 	}
 	res := struct {
 		common.ResponseBase

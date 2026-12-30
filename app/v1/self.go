@@ -4,6 +4,7 @@ import (
 	"database/sql"
 	"strings"
 
+	"github.com/jmoiron/sqlx"
 	"github.com/osuAkatsuki/akatsuki-api/common"
 )
 
@@ -187,19 +188,44 @@ type userSettingsResponse struct {
 // - Badge-based titles: Check if user has specific badges by ID
 // - Titles are returned in a specific priority order (to accomodate default title selection)
 func getEligibleTitles(md common.MethodData, userID int, privileges uint64) ([]eligibleTitle, error) {
+	badges, err := queryBadgeIDs(md.DB, []int{userID})
+	if err != nil {
+		return nil, err
+	}
+	return eligibleTitlesWith(privileges, badges[userID]), nil
+}
+
+// queryBadgeIDs returns the badges of each of these users. Those without any are missing.
+func queryBadgeIDs(db *sqlx.DB, userIDs []int) (map[int][]int, error) {
+	badges := make(map[int][]int)
+	if len(userIDs) == 0 {
+		return badges, nil
+	}
+	query, args, err := sqlx.In("SELECT ub.user, b.id FROM user_badges ub "+
+		"INNER JOIN badges b ON ub.badge = b.id WHERE ub.user IN (?)", userIDs)
+	if err != nil {
+		return nil, err
+	}
+	var owned []struct {
+		UserID  int `db:"user"`
+		BadgeID int `db:"id"`
+	}
+	if err := db.Select(&owned, query, args...); err != nil {
+		return nil, err
+	}
+	for _, badge := range owned {
+		badges[badge.UserID] = append(badges[badge.UserID], badge.BadgeID)
+	}
+	return badges, nil
+}
+
+// eligibleTitlesWith returns the titles that a user with these privileges and badges can choose from.
+func eligibleTitlesWith(privileges uint64, badgeIDs []int) []eligibleTitle {
 	titles := make([]eligibleTitle, 0)
 
 	userPrivs := common.UserPrivileges(privileges)
 	// Staff title eligibility is independent of donor and premium entitlement.
 	staffTitlePrivileges := userPrivs | common.UserPrivilegeDonor | common.UserPrivilegePremium
-
-	// Check badges first (they have higher priority)
-	rows, err := md.DB.Query("SELECT b.id FROM user_badges ub "+
-		"INNER JOIN badges b ON ub.badge = b.id WHERE user = ?", userID)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
 
 	hasBot := false
 	hasDesign := false
@@ -207,30 +233,17 @@ func getEligibleTitles(md common.MethodData, userID int, privileges uint64) ([]e
 	hasScorewatch := false
 	hasChampion := false
 
-	for rows.Next() {
-		var badgeID int
-		err := rows.Scan(&badgeID)
-		if err != nil {
-			continue
-		}
-
-		if badgeID == 34 {
+	for _, badgeID := range badgeIDs {
+		switch badgeID {
+		case 34:
 			hasBot = true
-		}
-
-		if badgeID == 101 {
+		case 101:
 			hasDesign = true
-		}
-
-		if badgeID == 86 {
+		case 86:
 			hasSocialMedia = true
-		}
-
-		if badgeID == 104 {
+		case 104:
 			hasScorewatch = true
-		}
-
-		if badgeID == 67 {
+		case 67:
 			hasChampion = true
 		}
 	}
@@ -288,7 +301,7 @@ func getEligibleTitles(md common.MethodData, userID int, privileges uint64) ([]e
 		titles = append(titles, eligibleTitle{ID: "premium", Title: "AKATSUKI+"})
 	}
 
-	return titles, nil
+	return titles
 }
 
 func lookupBuiltInTitle(titleID string) (string, bool) {

@@ -5,6 +5,8 @@ import (
 	"database/sql"
 	"fmt"
 	"html"
+	"maps"
+	"slices"
 	"strconv"
 	"strings"
 	"unicode"
@@ -162,7 +164,9 @@ func userPutsMulti(md common.MethodData) common.CodeMessager {
 		md.Err(err)
 		return Err500
 	}
-	var r userPutsMultiUserData
+	defer rows.Close()
+	var found []userDataDB
+	var ids []int
 	for rows.Next() {
 		var userDB userDataDB
 
@@ -171,17 +175,18 @@ func userPutsMulti(md common.MethodData) common.CodeMessager {
 			md.Err(err)
 			continue
 		}
-
-		var eligibleTitles []eligibleTitle
-		eligibleTitles, err = getEligibleTitles(md, userDB.ID, userDB.Privileges)
-		if err != nil {
-			md.Err(err)
-			return Err500
-		}
-
-		// Convert to API response format
-		u := userDB.toUserData(eligibleTitles)
-		r.Users = append(r.Users, u)
+		found = append(found, userDB)
+		ids = append(ids, userDB.ID)
+	}
+	badges, err := queryBadgeIDs(md.DB, ids)
+	if err != nil {
+		md.Err(err)
+		return Err500
+	}
+	var r userPutsMultiUserData
+	for i := range found {
+		titles := eligibleTitlesWith(found[i].Privileges, badges[found[i].ID])
+		r.Users = append(r.Users, found[i].toUserData(titles))
 	}
 	r.Code = 200
 	return r
@@ -281,6 +286,58 @@ type silenceInfo struct {
 	End    common.UnixTimestamp `json:"end"`
 }
 
+// modes returns the statistics of everything that can be played, by its mode in user_stats. Relax has no mania, and
+// autopilot only has osu!standard.
+func (r *userFullResponse) modes() map[int]*modeData {
+	vanilla, relax, autopilot := &r.Stats[0], &r.Stats[1], &r.Stats[2]
+	return map[int]*modeData{
+		0: &vanilla.STD, 1: &vanilla.Taiko, 2: &vanilla.CTB, 3: &vanilla.Mania,
+		4: &relax.STD, 5: &relax.Taiko, 6: &relax.CTB,
+		8: &autopilot.STD,
+	}
+}
+
+// fillModeStats returns false if the user doesn't have statistics for all of these modes.
+func fillModeStats(db *sqlx.DB, userID int, modes map[int]*modeData) (bool, error) {
+	query, args, err := sqlx.In(`
+		SELECT
+			mode, ranked_score, total_score, playcount, playtime,
+			replays_watched, total_hits,
+			avg_accuracy, pp, max_combo,
+			xh_count, x_count, sh_count,
+			s_count, a_count, b_count,
+			c_count, d_count
+		FROM user_stats
+		WHERE user_id = ? AND mode IN (?)`, userID, slices.Collect(maps.Keys(modes)))
+	if err != nil {
+		return false, err
+	}
+	rows, err := db.Query(query, args...)
+	if err != nil {
+		return false, err
+	}
+	defer rows.Close()
+	found := 0
+	for rows.Next() {
+		var statsMode int
+		var m modeData
+		if err := rows.Scan(
+			&statsMode, &m.RankedScore, &m.TotalScore, &m.PlayCount, &m.PlayTime,
+			&m.ReplaysWatched, &m.TotalHits,
+			&m.Accuracy, &m.PP, &m.MaxCombo,
+			&m.Grades.XHCount, &m.Grades.XCount, &m.Grades.SHCount,
+			&m.Grades.SCount, &m.Grades.ACount, &m.Grades.BCount,
+			&m.Grades.CCount, &m.Grades.DCount,
+		); err != nil {
+			return false, err
+		}
+		m.Level = ocl.GetLevelPrecise(int64(m.TotalScore))
+		*modes[statsMode] = m
+		found++
+	}
+	return found == len(modes), rows.Err()
+}
+
 // UserFullGET gets all of an user's information, with one exception: their userpage.
 func UserFullGET(md common.MethodData) common.CodeMessager {
 	shouldRet, whereClause, userIdParam := whereClauseUser(md, "users")
@@ -340,98 +397,12 @@ func UserFullGET(md common.MethodData) common.CodeMessager {
 		r.Background = &background
 	}
 
-	// Scan stats into response for all gamemodes, across vn/rx/ap
-	query := `
-		SELECT
-			user_stats.ranked_score, user_stats.total_score, user_stats.playcount, user_stats.playtime,
-			user_stats.replays_watched, user_stats.total_hits,
-			user_stats.avg_accuracy, user_stats.pp, user_stats.max_combo,
-			user_stats.xh_count, user_stats.x_count, user_stats.sh_count,
-			user_stats.s_count, user_stats.a_count, user_stats.b_count,
-			user_stats.c_count, user_stats.d_count
-		FROM user_stats
-		INNER JOIN users ON users.id = user_stats.user_id
-		WHERE ` + whereClause + ` AND ` + md.User.OnlyUserPublic(true) + ` AND user_stats.mode = ?
-`
-	for _, relaxMode := range []int{0, 1, 2} {
-		modeOffset := relaxMode * 4
-		// Scan vanilla gamemode information into response
-		err = md.DB.QueryRow(query, userIdParam, 0+modeOffset).Scan(
-			&r.Stats[relaxMode].STD.RankedScore, &r.Stats[relaxMode].STD.TotalScore, &r.Stats[relaxMode].STD.PlayCount, &r.Stats[relaxMode].STD.PlayTime,
-			&r.Stats[relaxMode].STD.ReplaysWatched, &r.Stats[relaxMode].STD.TotalHits,
-			&r.Stats[relaxMode].STD.Accuracy, &r.Stats[relaxMode].STD.PP, &r.Stats[relaxMode].STD.MaxCombo,
-			&r.Stats[relaxMode].STD.Grades.XHCount, &r.Stats[relaxMode].STD.Grades.XCount, &r.Stats[relaxMode].STD.Grades.SHCount,
-			&r.Stats[relaxMode].STD.Grades.SCount, &r.Stats[relaxMode].STD.Grades.ACount, &r.Stats[relaxMode].STD.Grades.BCount,
-			&r.Stats[relaxMode].STD.Grades.CCount, &r.Stats[relaxMode].STD.Grades.DCount,
-		)
-		switch {
-		case err == sql.ErrNoRows:
-			return common.SimpleResponse(404, "That user could not be found!")
-		case err != nil:
-			md.Err(err)
-			return Err500
-		}
-
-		if relaxMode == 2 {
-			// AP only has osu! standard
-			continue
-		}
-
-		// Scan taiko gamemode information into response
-		err = md.DB.QueryRow(query, userIdParam, 1+modeOffset).Scan(
-			&r.Stats[relaxMode].Taiko.RankedScore, &r.Stats[relaxMode].Taiko.TotalScore, &r.Stats[relaxMode].Taiko.PlayCount, &r.Stats[relaxMode].Taiko.PlayTime,
-			&r.Stats[relaxMode].Taiko.ReplaysWatched, &r.Stats[relaxMode].Taiko.TotalHits,
-			&r.Stats[relaxMode].Taiko.Accuracy, &r.Stats[relaxMode].Taiko.PP, &r.Stats[relaxMode].Taiko.MaxCombo,
-			&r.Stats[relaxMode].Taiko.Grades.XHCount, &r.Stats[relaxMode].Taiko.Grades.XCount, &r.Stats[relaxMode].Taiko.Grades.SHCount,
-			&r.Stats[relaxMode].Taiko.Grades.SCount, &r.Stats[relaxMode].Taiko.Grades.ACount, &r.Stats[relaxMode].Taiko.Grades.BCount,
-			&r.Stats[relaxMode].Taiko.Grades.CCount, &r.Stats[relaxMode].Taiko.Grades.DCount,
-		)
-		switch {
-		case err == sql.ErrNoRows:
-			return common.SimpleResponse(404, "That user could not be found!")
-		case err != nil:
-			md.Err(err)
-			return Err500
-		}
-
-		// Scan ctb gamemode information into response
-		err = md.DB.QueryRow(query, userIdParam, 2+modeOffset).Scan(
-			&r.Stats[relaxMode].CTB.RankedScore, &r.Stats[relaxMode].CTB.TotalScore, &r.Stats[relaxMode].CTB.PlayCount, &r.Stats[relaxMode].CTB.PlayTime,
-			&r.Stats[relaxMode].CTB.ReplaysWatched, &r.Stats[relaxMode].CTB.TotalHits,
-			&r.Stats[relaxMode].CTB.Accuracy, &r.Stats[relaxMode].CTB.PP, &r.Stats[relaxMode].CTB.MaxCombo,
-			&r.Stats[relaxMode].CTB.Grades.XHCount, &r.Stats[relaxMode].CTB.Grades.XCount, &r.Stats[relaxMode].CTB.Grades.SHCount,
-			&r.Stats[relaxMode].CTB.Grades.SCount, &r.Stats[relaxMode].CTB.Grades.ACount, &r.Stats[relaxMode].CTB.Grades.BCount,
-			&r.Stats[relaxMode].CTB.Grades.CCount, &r.Stats[relaxMode].CTB.Grades.DCount,
-		)
-		switch {
-		case err == sql.ErrNoRows:
-			return common.SimpleResponse(404, "That user could not be found!")
-		case err != nil:
-			md.Err(err)
-			return Err500
-		}
-
-		if relaxMode == 1 {
-			// RX does not have mania
-			continue
-		}
-
-		// Scan mania gamemode information into response
-		err = md.DB.QueryRow(query, userIdParam, 3+modeOffset).Scan(
-			&r.Stats[relaxMode].Mania.RankedScore, &r.Stats[relaxMode].Mania.TotalScore, &r.Stats[relaxMode].Mania.PlayCount, &r.Stats[relaxMode].Mania.PlayTime,
-			&r.Stats[relaxMode].Mania.ReplaysWatched, &r.Stats[relaxMode].Mania.TotalHits,
-			&r.Stats[relaxMode].Mania.Accuracy, &r.Stats[relaxMode].Mania.PP, &r.Stats[relaxMode].Mania.MaxCombo,
-			&r.Stats[relaxMode].Mania.Grades.XHCount, &r.Stats[relaxMode].Mania.Grades.XCount, &r.Stats[relaxMode].Mania.Grades.SHCount,
-			&r.Stats[relaxMode].Mania.Grades.SCount, &r.Stats[relaxMode].Mania.Grades.ACount, &r.Stats[relaxMode].Mania.Grades.BCount,
-			&r.Stats[relaxMode].Mania.Grades.CCount, &r.Stats[relaxMode].Mania.Grades.DCount,
-		)
-		switch {
-		case err == sql.ErrNoRows:
-			return common.SimpleResponse(404, "That user could not be found!")
-		case err != nil:
-			md.Err(err)
-			return Err500
-		}
+	modes := r.modes()
+	if found, err := fillModeStats(md.DB, r.ID, modes); err != nil {
+		md.Err(err)
+		return Err500
+	} else if !found {
+		return common.SimpleResponse(404, "That user could not be found!")
 	}
 
 	can = can && show && common.UserPrivileges(r.Privileges)&common.UserPrivilegeDonor > 0
@@ -439,37 +410,16 @@ func UserFullGET(md common.MethodData) common.CodeMessager {
 		r.CustomBadge = &b
 	}
 
-	for modeID, m := range [...]*modeData{&r.Stats[0].STD, &r.Stats[0].Taiko, &r.Stats[0].CTB, &r.Stats[0].Mania} {
-		m.Level = ocl.GetLevelPrecise(int64(m.TotalScore))
+	// Nobody can play it, but it has always had the level of a new player.
+	r.Stats[1].Mania.Level = ocl.GetLevelPrecise(0)
 
-		if i := leaderboardPosition(md.R, modesToReadable[modeID], r.ID); i != nil {
-			m.GlobalLeaderboardRank = i
-		}
-		if i := countryPosition(md.R, modesToReadable[modeID], r.ID, r.Country); i != nil {
-			m.CountryLeaderboardRank = i
-		}
+	var lookups []rankLookup
+	for statsMode, stats := range modes {
+		board := rankBoard(statsMode/4, modesToReadable[statsMode%4])
+		lookups = append(lookups, ranksOn(board, r.ID, r.Country, stats)...)
 	}
-	// I'm sorry for this horribleness but ripple and past mistakes have forced my hand
-	for modeID, m := range [...]*modeData{&r.Stats[1].STD, &r.Stats[1].Taiko, &r.Stats[1].CTB, &r.Stats[1].Mania} {
-		m.Level = ocl.GetLevelPrecise(int64(m.TotalScore))
-
-		if i := relaxboardPosition(md.R, modesToReadable[modeID], r.ID); i != nil {
-			m.GlobalLeaderboardRank = i
-		}
-		if i := rxcountryPosition(md.R, modesToReadable[modeID], r.ID, r.Country); i != nil {
-			m.CountryLeaderboardRank = i
-		}
-	}
-
-	for modeID, m := range [...]*modeData{&r.Stats[2].STD} {
-		m.Level = ocl.GetLevelPrecise(int64(m.TotalScore))
-
-		if i := autoboardPosition(md.R, modesToReadable[modeID], r.ID); i != nil {
-			m.GlobalLeaderboardRank = i
-		}
-		if i := apcountryPosition(md.R, modesToReadable[modeID], r.ID, r.Country); i != nil {
-			m.CountryLeaderboardRank = i
-		}
+	if err := lookUpRanks(md.R, lookups); err != nil {
+		md.Err(err)
 	}
 
 	// The profile is worth showing without them.

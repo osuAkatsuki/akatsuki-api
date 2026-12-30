@@ -3,7 +3,7 @@ package common
 import "fmt"
 
 // defaultAvatarUploadID is the picture of players without an avatar, which was stored like any other upload.
-const defaultAvatarUploadID = "bb4cdd98-360f-4470-806d-39b1c0286184"
+const defaultAvatarUploadID = "e93eef43-568c-4f83-87e4-7e44845a6a4f"
 
 // AvatarURLs is where a player's avatar is. In the database, it's users.avatar_upload_id. Another avatar has other
 // addresses, so clients can keep the pictures forever.

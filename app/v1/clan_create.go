@@ -122,5 +122,6 @@ func ClanCreatePOST(md common.MethodData) common.CodeMessager {
 	if refusal != nil {
 		return refusal
 	}
+	announceClanChange(md, md.ID())
 	return createdClanResponse{common.ResponseBase{Code: 200}, clanID}
 }

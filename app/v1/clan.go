@@ -322,9 +322,16 @@ func ClanJoinPOST(md common.MethodData) common.CodeMessager {
 		return answer
 	}
 
-	md.R.Publish("api:update_user_clan", strconv.Itoa(md.ID()))
+	announceClanChange(md, md.ID())
 
 	return SingleClanResponse{common.ResponseBase{Code: 200}, clan}
+}
+
+// announceClanChange tells the game server that players joined or left a clan, so that it opens or closes their clan chat.
+func announceClanChange(md common.MethodData, userIDs ...int) {
+	for _, userID := range userIDs {
+		md.R.Publish("api:update_user_clan", strconv.Itoa(userID))
+	}
 }
 
 // lockClanOf returns the clan that a player is in, or 0. It can't change until the end of the transaction.
@@ -350,6 +357,7 @@ func ClanLeavePOST(md common.MethodData) common.CodeMessager {
 	}
 
 	message := "success"
+	left := []int{md.ID()}
 	var refusal common.CodeMessager
 	err := inTransaction(md, func(tx *sql.Tx) error {
 		clanID, err := lockClanOf(tx, md.ID())
@@ -381,6 +389,9 @@ func ClanLeavePOST(md common.MethodData) common.CodeMessager {
 		}
 
 		message = "disbanded"
+		if left, err = lockClanMembers(tx, clanID); err != nil {
+			return err
+		}
 		if _, err := tx.Exec("UPDATE users SET clan_id = 0 WHERE clan_id = ?", clanID); err != nil {
 			return err
 		}
@@ -395,9 +406,27 @@ func ClanLeavePOST(md common.MethodData) common.CodeMessager {
 		return refusal
 	}
 
-	md.R.Publish("api:update_user_clan", strconv.Itoa(md.ID()))
+	announceClanChange(md, left...)
 
 	return common.SimpleResponse(200, message)
+}
+
+// lockClanMembers returns all players in a clan. They can't leave it until the end of the transaction.
+func lockClanMembers(tx *sql.Tx, clanID int) ([]int, error) {
+	rows, err := tx.Query("SELECT id FROM users WHERE clan_id = ? FOR UPDATE", clanID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var members []int
+	for rows.Next() {
+		var id int
+		if err := rows.Scan(&id); err != nil {
+			return nil, err
+		}
+		members = append(members, id)
+	}
+	return members, rows.Err()
 }
 
 func ClanSettingsPOST(md common.MethodData) common.CodeMessager {
@@ -563,13 +592,20 @@ func ClanKickPOST(md common.MethodData) common.CodeMessager {
 		return common.SimpleResponse(401, "not authorised")
 	}*/
 
-	_, err := md.DB.Exec("UPDATE users SET clan_id = 0 WHERE id = ? AND clan_id = ?", u.User, clan)
+	result, err := md.DB.Exec("UPDATE users SET clan_id = 0 WHERE id = ? AND clan_id = ?", u.User, clan)
 	if err != nil {
 		md.Err(err)
 		return Err500
 	}
-
-	md.R.Publish("api:update_user_clan", strconv.Itoa(md.ID()))
+	kicked, err := result.RowsAffected()
+	if err != nil {
+		md.Err(err)
+		return Err500
+	}
+	// Owners can send the id of any player, also of one who isn't in their clan.
+	if kicked > 0 {
+		announceClanChange(md, u.User)
+	}
 
 	return common.SimpleResponse(200, "success")
 }

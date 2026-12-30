@@ -17,7 +17,6 @@ import (
 // leaderboardUserDB is used for scanning from database
 type leaderboardUserDB struct {
 	userDataDB
-	PlayStyle     int `db:"play_style"`
 	FavouriteMode int `db:"favourite_mode"`
 }
 
@@ -25,7 +24,6 @@ type leaderboardUserDB struct {
 type leaderboardUser struct {
 	userData
 	ChosenMode    modeData `json:"chosen_mode"`
-	PlayStyle     int      `json:"play_style"`
 	FavouriteMode int      `json:"favourite_mode"`
 	// Rank30DaysAgo is what the place in this leaderboard was, which is the one
 	// of a country if that was asked for. It's null for who had none, and by
@@ -37,7 +35,6 @@ type leaderboardUser struct {
 func (lub *leaderboardUserDB) toLeaderboardUser(eligibleTitles []eligibleTitle) leaderboardUser {
 	return leaderboardUser{
 		userData:      lub.userDataDB.toUserData(eligibleTitles),
-		PlayStyle:     lub.PlayStyle,
 		FavouriteMode: lub.FavouriteMode,
 	}
 }
@@ -50,7 +47,7 @@ type leaderboardResponse struct {
 const lbUserQuery = `
 		SELECT
 			users.id, users.username, users.register_datetime, users.privileges, users.latest_activity,
-			users.username_aka, users.country, users.user_title, users.play_style, users.favourite_mode,
+			users.username_aka, users.country, users.user_title, users.favourite_mode,
 
 			user_stats.ranked_score, user_stats.total_score, user_stats.playcount,
 			user_stats.replays_watched, user_stats.total_hits,
@@ -66,7 +63,7 @@ func leaderboardByScore(page int, length int, rx int, modeInt int, country strin
 		rows, err = md.DB.Query(`
 			SELECT
 				users.id, users.username, users.register_datetime, users.privileges, users.latest_activity,
-				users.username_aka, users.country, users.user_title, users.play_style, users.favourite_mode,
+				users.username_aka, users.country, users.user_title, users.favourite_mode,
 
 				user_stats.ranked_score, user_stats.total_score, user_stats.playcount,
 				user_stats.replays_watched, user_stats.total_hits,
@@ -80,7 +77,7 @@ func leaderboardByScore(page int, length int, rx int, modeInt int, country strin
 		rows, err = md.DB.Query(`
 			SELECT
 				users.id, users.username, users.register_datetime, users.privileges, users.latest_activity,
-				users.username_aka, users.country, users.user_title, users.play_style, users.favourite_mode,
+				users.username_aka, users.country, users.user_title, users.favourite_mode,
 
 				user_stats.ranked_score, user_stats.total_score, user_stats.playcount,
 				user_stats.replays_watched, user_stats.total_hits,
@@ -104,7 +101,7 @@ func leaderboardByScore(page int, length int, rx int, modeInt int, country strin
 		err := rows.Scan(
 			&userDB.ID, &userDB.Username, &userDB.RegisteredOn, &userDB.Privileges, &userDB.LatestActivity,
 
-			&userDB.UsernameAKA, &userDB.Country, &userDB.UserTitle, &userDB.PlayStyle, &userDB.FavouriteMode,
+			&userDB.UsernameAKA, &userDB.Country, &userDB.UserTitle, &userDB.FavouriteMode,
 
 			&chosenMode.RankedScore, &chosenMode.TotalScore, &chosenMode.PlayCount,
 			&chosenMode.ReplaysWatched, &chosenMode.TotalHits,
@@ -190,7 +187,7 @@ func LeaderboardGET(md common.MethodData) common.CodeMessager {
 		err := rows.Scan(
 			&userDB.ID, &userDB.Username, &userDB.RegisteredOn, &userDB.Privileges, &userDB.LatestActivity,
 
-			&userDB.UsernameAKA, &userDB.Country, &userDB.UserTitle, &userDB.PlayStyle, &userDB.FavouriteMode,
+			&userDB.UsernameAKA, &userDB.Country, &userDB.UserTitle, &userDB.FavouriteMode,
 
 			&chosenMode.RankedScore, &chosenMode.TotalScore, &chosenMode.PlayCount,
 			&chosenMode.ReplaysWatched, &chosenMode.TotalHits,

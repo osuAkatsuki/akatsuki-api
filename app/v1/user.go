@@ -482,6 +482,7 @@ func UserFullGET(md common.MethodData) common.CodeMessager {
 	rows, err := md.DB.Query("SELECT COUNT(id) FROM `users_relationships` WHERE user2 = ?", r.ID)
 	if err != nil {
 		md.Err(err)
+		return Err500
 	}
 	for rows.Next() {
 		err := rows.Scan(&follower)
@@ -490,12 +491,14 @@ func UserFullGET(md common.MethodData) common.CodeMessager {
 			continue
 		}
 	}
+	rows.Close()
 	r.Followers = follower
 
 	rows, err = md.DB.Query("SELECT b.id, b.name, b.icon, b.colour FROM user_badges ub "+
 		"INNER JOIN badges b ON ub.badge = b.id WHERE user = ?", r.ID)
 	if err != nil {
 		md.Err(err)
+		return Err500
 	}
 
 	for rows.Next() {
@@ -507,6 +510,7 @@ func UserFullGET(md common.MethodData) common.CodeMessager {
 		}
 		r.Badges = append(r.Badges, badge)
 	}
+	rows.Close()
 
 	if md.User.TokenPrivileges&common.PrivilegeManageUser == 0 {
 		r.CMNotes = nil
@@ -518,6 +522,7 @@ func UserFullGET(md common.MethodData) common.CodeMessager {
 		"INNER JOIN tourmnt_badges tb ON tub.badge = tb.id WHERE user = ?", r.ID)
 	if err != nil {
 		md.Err(err)
+		return Err500
 	}
 
 	for rows.Next() {
@@ -529,6 +534,7 @@ func UserFullGET(md common.MethodData) common.CodeMessager {
 		}
 		r.TBadges = append(r.TBadges, Tbadge)
 	}
+	rows.Close()
 
 	r.Clan, err = getClan(r.Clan.ID, md)
 	if err != nil {

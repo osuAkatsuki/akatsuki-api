@@ -14,9 +14,7 @@ type ownClan struct {
 	Clan
 	// BackgroundURLs is null if the clan has none.
 	BackgroundURLs *common.BackgroundURLs `json:"background_urls"`
-	// Background is the large one, or empty. TODO: remove it once the website doesn't require it anymore.
-	Background string `json:"background"`
-	Invite     string `json:"invite"`
+	Invite         string                 `json:"invite"`
 }
 
 type ownClanResponse struct {
@@ -41,9 +39,6 @@ func ClansSelfGET(md common.MethodData) common.CodeMessager {
 	if err != nil {
 		md.Err(err)
 		return Err500
-	}
-	if c.BackgroundURLs != nil {
-		c.Background = c.BackgroundURLs.Large
 	}
 	r.Clan = &c
 	return r

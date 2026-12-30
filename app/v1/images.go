@@ -52,12 +52,6 @@ type profileBackground struct {
 	Colour string `json:"colour"`
 	// URLs is null if it's a colour.
 	URLs *common.BackgroundURLs `json:"urls"`
-
-	// TODO: remove these three once the website doesn't require them anymore. Type is 2 for a colour, which is then the
-	// value, and otherwise 0 for no background, as the website before that can't show pictures from the URLs.
-	Type  int    `json:"type"`
-	Value string `json:"value"`
-	Time  int64  `json:"time"`
 }
 
 var colourRegex = regexp.MustCompile("^#([a-f0-9]{6}|[a-f0-9]{3})$")

@@ -3,10 +3,14 @@ package v1
 import (
 	"database/sql"
 	"fmt"
+	"maps"
+	"slices"
 	"strconv"
 	"strings"
 
+	"github.com/jmoiron/sqlx"
 	"github.com/osuAkatsuki/akatsuki-api/common"
+	"golang.org/x/sync/errgroup"
 	"gopkg.in/redis.v5"
 )
 
@@ -187,29 +191,25 @@ func queryClanBestScores(md common.MethodData, clanID int, board clanBoard) ([]c
 	if len(members) == 0 {
 		return []clanScore{}, nil
 	}
-	// One query for each member, so that MySQL reads their (userid, play_mode, completed, pp) index from the end and
-	// stops at the first score. In a LATERAL join, it would sort all of their scores. What's best is the same as in
-	// UserScoresBestGET.
-	best := make([]string, 0, len(members))
-	params := make([]interface{}, 0, 2*len(members))
-	for id := range members {
-		best = append(best, fmt.Sprintf(`(
-			SELECT %[1]s.id FROM %[1]s
-			INNER JOIN beatmaps ON beatmaps.beatmap_md5 = %[1]s.beatmap_md5
-			WHERE %[1]s.userid = ? AND %[1]s.play_mode = ? AND %[1]s.completed = 3
-			AND beatmaps.ranked IN (2, 3)
-			ORDER BY %[1]s.pp DESC, %[1]s.id DESC
-			LIMIT 1)`, board.scores))
-		params = append(params, id, board.mode)
+	ids, err := queryBestScoreIDs(md.DB, board, slices.Sorted(maps.Keys(members)))
+	if err != nil {
+		return nil, err
 	}
-	rows, err := md.DB.Query(fmt.Sprintf(`
+	if len(ids) == 0 {
+		return []clanScore{}, nil
+	}
+	query, params, err := sqlx.In(fmt.Sprintf(`
 		SELECT %[2]s
-		FROM (%[3]s) best
-		INNER JOIN %[1]s ON %[1]s.id = best.id
+		FROM %[1]s
 		INNER JOIN beatmaps ON beatmaps.beatmap_md5 = %[1]s.beatmap_md5
-		ORDER BY %[1]s.pp DESC, %[1]s.id DESC %[4]s`,
-		board.scores, userScoreColumns(board.scores), strings.Join(best, " UNION ALL "),
-		common.Paginate(md.Query("p"), md.Query("l"), maxListedClanMembers)), params...)
+		WHERE %[1]s.id IN (?)
+		ORDER BY %[1]s.pp DESC, %[1]s.id DESC %[3]s`,
+		board.scores, userScoreColumns(board.scores),
+		common.Paginate(md.Query("p"), md.Query("l"), maxListedClanMembers)), ids)
+	if err != nil {
+		return nil, err
+	}
+	rows, err := md.DB.Query(query, params...)
 	if err != nil {
 		return nil, err
 	}
@@ -223,6 +223,40 @@ func queryClanBestScores(md common.MethodData, clanID int, board clanBoard) ([]c
 		scores = append(scores, clanScore{score, members[score.UserID]})
 	}
 	return scores, rows.Err()
+}
+
+// queryBestScoreIDs returns the best score of each player who has one. Most of
+// these aren't in memory, and a query waits for one read from the disk after the
+// other. So the players are split between a few queries that run at once.
+func queryBestScoreIDs(db *sqlx.DB, board clanBoard, players []int) ([]int64, error) {
+	const mostQueries = 4
+	found := make([][]int64, mostQueries)
+	var queries errgroup.Group
+	playersPerQuery := (len(players) + mostQueries - 1) / mostQueries
+	for i, some := range slices.Collect(slices.Chunk(players, max(playersPerQuery, 1))) {
+		queries.Go(func() error {
+			// One SELECT for each player, so that MySQL reads their (userid, play_mode, completed, pp) index from the
+			// end and stops at the first score. In a LATERAL join, it would sort all of their scores. What's best is
+			// the same as in UserScoresBestGET.
+			best := make([]string, 0, len(some))
+			params := make([]interface{}, 0, 2*len(some))
+			for _, id := range some {
+				best = append(best, fmt.Sprintf(`(
+					SELECT %[1]s.id FROM %[1]s
+					INNER JOIN beatmaps ON beatmaps.beatmap_md5 = %[1]s.beatmap_md5
+					WHERE %[1]s.userid = ? AND %[1]s.play_mode = ? AND %[1]s.completed = 3
+					AND beatmaps.ranked IN (2, 3)
+					ORDER BY %[1]s.pp DESC, %[1]s.id DESC
+					LIMIT 1)`, board.scores))
+				params = append(params, id, board.mode)
+			}
+			return db.Select(&found[i], strings.Join(best, " UNION ALL "), params...)
+		})
+	}
+	if err := queries.Wait(); err != nil {
+		return nil, err
+	}
+	return slices.Concat(found...), nil
 }
 
 // queryClanScoreUsers returns a clan's members by their ID.

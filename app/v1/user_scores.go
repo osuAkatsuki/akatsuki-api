@@ -27,6 +27,7 @@ type pinResponse struct {
 // UserScoresBestGET retrieves a user's best scores on ranked and approved
 // beatmaps, by pp. Ties go to the newer score, so that the order comes from
 // the (userid, play_mode, completed, pp) index instead of a sort of every score.
+// Without FORCE INDEX, MySQL may read all scores before the page.
 func UserScoresBestGET(md common.MethodData) common.CodeMessager {
 	cm, wc, param := whereClauseUser(md, "users")
 	if cm != nil {
@@ -53,7 +54,7 @@ func UserScoresBestGET(md common.MethodData) common.CodeMessager {
 			beatmaps.song_name, beatmaps.ar, beatmaps.od,
 			beatmaps.max_combo AS beatmap_max_combo, beatmaps.hit_length, beatmaps.ranked,
 			beatmaps.ranked_status_freezed, beatmaps.latest_update
-		FROM scores
+		FROM scores FORCE INDEX (scores_idx_userid_play_mode_completed_pp)
 		INNER JOIN beatmaps ON beatmaps.beatmap_md5 = scores.beatmap_md5
 		INNER JOIN users ON users.id = scores.userid
 		WHERE scores.completed = 3

@@ -54,7 +54,8 @@ func (page scoresPage) followingByID(idColumn string) string {
 }
 
 // followingByPP is for lists by pp, where ties go to the newer score. MySQL looks
-// the pp up, because it rounds the floats that it returns.
+// the pp up, because it rounds the floats that it returns. Callers replace
+// "scores" with the table, as in the rest of their query.
 func (page scoresPage) followingByPP() string {
 	if page.after == 0 {
 		return ""

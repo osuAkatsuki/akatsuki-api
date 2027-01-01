@@ -18,6 +18,10 @@ func TestSplitSongName(t *testing.T) {
 		// Without the name of the file, or with one that's written differently
 		{"ESTi - Ray [Style]", "", "ESTi", "Ray", "Style"},
 		{"Ruff (CV Jim) - FETCH! [2017]", "Ruff (CV: Jim) - FETCH! (Clarity) [2017].osu", "Ruff (CV Jim)", "FETCH!", "2017"},
+		// The name of the file can't have some characters.
+		{"Ne;on - What? [Cut: 2] [Time to [Exit]]", "Ne;on - What [Cut 2] (Someone) [Time to [Exit]].osu", "Ne;on", "What? [Cut: 2]", "Time to [Exit]"},
+		{"A - B? [<3 [x]]", "A - B (C) [3 [x]].osu", "A", "B?", "<3 [x]"},
+		{"A - B [C]", "A - B", "A", "B", "C"},
 		{"nothing of that", "", "", "nothing of that", ""},
 		{"", "", "", "", ""},
 	} {

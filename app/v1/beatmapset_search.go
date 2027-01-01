@@ -772,16 +772,25 @@ func (set foundSet) with(rows []difficultyRow) foundBeatmapset {
 	return r
 }
 
+// notInFileNames are the characters that Windows doesn't allow in the name of a file.
+const notInFileNames = `:\/*<>?"|`
+
 // splitSongName returns the parts of "Artist - Title [Difficulty]". A title and
 // a difficulty can have brackets too, so it looks where the name of the file,
-// "Artist - Title (Creator) [Difficulty].osu", starts to differ. Some
-// beatmaps have none. Then the last bracket decides.
+// "Artist - Title (Creator) [Difficulty].osu", starts to differ, other than by
+// characters that it can't have. Some beatmaps have none. Then the last bracket
+// decides.
 func splitSongName(songName, fileName string) (artist, title, difficulty string) {
 	end := 0
-	for end < len(songName) && end < len(fileName) && songName[end] == fileName[end] {
-		end++
+	for inFile := 0; end < len(songName); end++ {
+		if inFile < len(fileName) && songName[end] == fileName[inFile] {
+			inFile++
+		} else if !strings.ContainsRune(notInFileNames, rune(songName[end])) {
+			fileName = fileName[inFile:]
+			break
+		}
 	}
-	if end == 0 || !strings.HasPrefix(songName[end:], "[") || !strings.HasPrefix(fileName[end:], "(") {
+	if end == 0 || !strings.HasPrefix(songName[end:], "[") || !strings.HasPrefix(fileName, "(") {
 		end = strings.LastIndex(songName, " [") + 1
 	}
 	if end == 0 {

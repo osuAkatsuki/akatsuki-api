@@ -1,7 +1,9 @@
 package v1
 
 import (
+	"database/sql"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"net/http"
 	"net/url"
@@ -86,6 +88,15 @@ type (
 	}
 )
 
+func (set *serviceBeatmapset) has(beatmapID int) bool {
+	for _, b := range set.ChildrenBeatmaps {
+		if b.BeatmapID == beatmapID {
+			return true
+		}
+	}
+	return false
+}
+
 var errBeatmapNotFound = common.Refuse(404, "not_found", "Beatmap could not be found.")
 
 // BeatmapsetGET returns the beatmapset that a beatmap belongs to.
@@ -94,18 +105,17 @@ func BeatmapsetGET(md common.MethodData) common.CodeMessager {
 	if err != nil {
 		return ErrMissingField("beatmap_id")
 	}
-	var beatmap serviceBeatmap
-	if found, err := askBeatmapsService("b", beatmapID, &beatmap); err != nil {
+	setID, err := savedSetID(md.DB, beatmapID)
+	if err != nil {
 		md.Err(err)
 		return Err500
-	} else if !found || beatmap.ParentSetID == 0 {
-		return errBeatmapNotFound
 	}
-	var set serviceBeatmapset
-	if found, err := askBeatmapsService("s", beatmap.ParentSetID, &set); err != nil {
+	set, err := findBeatmapset(beatmapID, setID)
+	if err != nil {
 		md.Err(err)
 		return Err500
-	} else if !found || set.SetID == 0 {
+	}
+	if set == nil {
 		return errBeatmapNotFound
 	}
 
@@ -128,6 +138,36 @@ func BeatmapsetGET(md common.MethodData) common.CodeMessager {
 		return a.Mode < b.Mode || a.Mode == b.Mode && a.Stars < b.Stars
 	})
 	return r
+}
+
+// savedSetID returns 0 if nobody has looked up the beatmap yet.
+func savedSetID(db *sqlx.DB, beatmapID int) (int, error) {
+	var id int
+	err := db.Get(&id, "SELECT beatmapset_id FROM beatmaps WHERE beatmap_id = ?", beatmapID)
+	if errors.Is(err, sql.ErrNoRows) {
+		return 0, nil
+	}
+	return id, err
+}
+
+// findBeatmapset returns nil if osu! has no such beatmap. Knowing its set already, from savedSetID, saves a question
+// that the beatmaps service often has to pass on, which takes as long as the one for the set.
+func findBeatmapset(beatmapID, savedSetID int) (*serviceBeatmapset, error) {
+	if savedSetID > 0 {
+		set, err := askForBeatmapset(savedSetID)
+		if err != nil {
+			return nil, err
+		}
+		if set != nil && set.has(beatmapID) {
+			return set, nil
+		}
+	}
+
+	var beatmap serviceBeatmap
+	if found, err := askBeatmapsService("b", beatmapID, &beatmap); err != nil || !found || beatmap.ParentSetID == 0 {
+		return nil, err
+	}
+	return askForBeatmapset(beatmap.ParentSetID)
 }
 
 // newSetDifficulty also takes what we saved about it, or nil if we haven't. Then
@@ -211,6 +251,15 @@ func savedBeatmaps(db *sqlx.DB, beatmaps []serviceBeatmap) (map[int]*savedBeatma
 		saved[rows[i].BeatmapID] = &rows[i]
 	}
 	return saved, nil
+}
+
+// askForBeatmapset returns nil if there is no such beatmapset.
+func askForBeatmapset(id int) (*serviceBeatmapset, error) {
+	var set serviceBeatmapset
+	if found, err := askBeatmapsService("s", id, &set); err != nil || !found || set.SetID == 0 {
+		return nil, err
+	}
+	return &set, nil
 }
 
 // askBeatmapsService returns false if there is no such beatmap ("b") or beatmapset ("s").
